@@ -88,11 +88,23 @@ export function createKernel(config: FrameworkConfig): Kernel {
         return run(ctx);
     }
 
-    // 4. Le serveur : chaque requête passe par respond(), puis par send(), le seul qui écrit la réponse.
-    const server = createServer((req: IncomingMessage, res: ServerResponse) => {
-        void respond(req).then((response) => send(res, response));
-    });
+    /**
+     * Le trajet complet d'une requête (KRN-02) : respond() fabrique la réponse,
+     * send() l'écrit. Si l'écriture elle-même échoue (ex. un contrôleur a mis un
+     * retour à la ligne dans un en-tête), rien n'est encore parti : on envoie une 500 à la place.
+     */
+    async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
+        try {
+            await send(res, await respond(req));
+        } catch (error: unknown) {
+            await send(res, onError(error));
+        }
+    }
 
+    // 4. Le serveur : chaque requête passe par handleRequest().
+    const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+        void handleRequest(req, res);
+    });
     return {
         use(middleware) {
             globals.push(middleware);

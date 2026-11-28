@@ -6,6 +6,7 @@ import { ConfigError } from "../../src/core/validate-config.js";
 import { json } from "../../src/http/response.js";
 import { RouteError } from "../../src/router/errors.js";
 import { Route } from "../../src/router/route.js";
+import type { Middleware } from "../../src/types.js";
 
 /** Réserve un port libre auprès du système, puis le relâche pour le donner au kernel. */
 async function freePort(): Promise<number> {
@@ -168,6 +169,54 @@ describe("le traitement d'une requête", () => {
 
         expect(response.status).toBe(500);
         expect(body.error.debug).toBeUndefined();
+    });
+});
+
+describe("KRN-02 : le trajet complet d'une requête", () => {
+    it("contexte, route, middlewares de route, contrôleur, réponse : dans cet ordre", async () => {
+        quiet();
+        const steps: string[] = [];
+        const mark =
+            (label: string): Middleware =>
+                async (_ctx, next) => {
+                    steps.push(`${label} avant`);
+                    const response = await next();
+                    steps.push(`${label} après`);
+                    return response;
+                };
+        Route.get("/journeys/{id}", (ctx) => {
+            steps.push("contrôleur");
+            return json({ id: ctx.params["id"], route: ctx.route?.path });
+        }).middleware(mark("route"));
+        const { kernel, base } = await boot();
+        kernel.use(mark("global"));
+
+        const response = await fetch(`${base}/v1/journeys/42`);
+
+        expect(await response.json()).toEqual({ id: "42", route: "/v1/journeys/{id}" });
+        expect(steps).toEqual(["global avant", "route avant", "contrôleur", "route après", "global après"]);
+    });
+
+    it("répond 405 avec l'en-tête Allow quand la méthode ne correspond pas", async () => {
+        quiet();
+        Route.get("/status", () => json({}));
+        const { base } = await boot();
+
+        const response = await fetch(`${base}/v1/status`, { method: "DELETE" });
+
+        expect(response.status).toBe(405);
+        expect(response.headers.get("allow")).toBe("GET");
+    });
+
+    it("transforme en 500 une réponse impossible à envoyer", async () => {
+        quiet();
+        // Un retour à la ligne dans un en-tête : Node refuse de l'écrire.
+        Route.get("/casse", () => ({ status: 200, headers: { "x-bad": "a\nb" }, body: null }));
+        const { base } = await boot();
+
+        const response = await fetch(`${base}/v1/casse`);
+
+        expect(response.status).toBe(500);
     });
 });
 
