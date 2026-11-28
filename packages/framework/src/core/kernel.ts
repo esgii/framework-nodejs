@@ -105,6 +105,32 @@ export function createKernel(config: FrameworkConfig): Kernel {
     const server = createServer((req: IncomingMessage, res: ServerResponse) => {
         void handleRequest(req, res);
     });
+
+    /** Arrête de prendre des requêtes, laisse finir celles en cours, puis ferme la base. */
+    async function stop(): Promise<void> {
+        // Un second Ctrl+C pendant l'arrêt n'est plus intercepté : il coupe tout de suite.
+        process.off("SIGTERM", onSignal);
+        process.off("SIGINT", onSignal);
+        if (server.listening) {
+            // close() refuse les nouvelles connexions et attend la fin des requêtes en cours.
+            await new Promise<void>((resolve) => {
+                server.close(() => resolve());
+                // Les connexions keep-alive inactives garderaient le serveur ouvert : on les ferme.
+                server.closeIdleConnections();
+            });
+        }
+        await db.close();
+    }
+
+    /**
+     * SIGTERM (docker stop) ou SIGINT (Ctrl+C) : arrêt propre au lieu d'une coupure nette.
+     * Une fois le serveur et la base fermés, plus rien ne tourne : le processus se termine seul.
+     * Si la fermeture échoue, l'erreur remonte et Node s'arrête avec un code d'erreur.
+     */
+    function onSignal(): void {
+        void stop();
+    }
+
     return {
         use(middleware) {
             globals.push(middleware);
@@ -116,21 +142,14 @@ export function createKernel(config: FrameworkConfig): Kernel {
                 server.once("error", reject);
                 server.listen(config.server.port, config.server.host, () => {
                     server.off("error", reject);
+                    // Les signaux ne sont écoutés que pendant que le serveur tourne.
+                    process.once("SIGTERM", onSignal);
+                    process.once("SIGINT", onSignal);
                     resolve();
                 });
             });
         },
 
-        async stop() {
-            if (server.listening) {
-                // close() refuse les nouvelles connexions et attend la fin des requêtes en cours.
-                await new Promise<void>((resolve) => {
-                    server.close(() => resolve());
-                    // Les connexions keep-alive inactives garderaient le serveur ouvert : on les ferme.
-                    server.closeIdleConnections();
-                });
-            }
-            await db.close();
-        },
+        stop,
     };
 }

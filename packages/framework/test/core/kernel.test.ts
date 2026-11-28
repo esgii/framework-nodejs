@@ -267,3 +267,56 @@ describe("start et stop", () => {
         await expect(kernel.stop()).resolves.toBeUndefined();
     });
 });
+
+describe("KRN-03 : arrêt propre sur SIGTERM et SIGINT", () => {
+    it.each(["SIGTERM", "SIGINT"] as const)("%s arrête le serveur", async (signal) => {
+        quiet();
+        Route.get("/status", () => json({}));
+        const { base } = await boot();
+
+        // emit() déclenche les écouteurs sans vraiment tuer le processus de test.
+        process.emit(signal);
+
+        await vi.waitFor(async () => {
+            await expect(fetch(`${base}/v1/status`)).rejects.toThrow();
+        });
+    });
+
+    it("laisse finir la requête en cours avant de fermer", async () => {
+        quiet();
+        let entered: () => void = () => {};
+        const inController = new Promise<void>((resolve) => {
+            entered = resolve;
+        });
+        let release: () => void = () => {};
+        const released = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        Route.get("/lent", async () => {
+            entered();
+            await released;
+            return json({ fini: true });
+        });
+        const { base } = await boot();
+
+        const pending = fetch(`${base}/v1/lent`);
+        await inController;
+        // L'arrêt commence pendant que le contrôleur travaille encore.
+        process.emit("SIGTERM");
+        release();
+
+        const response = await pending;
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({ fini: true });
+    });
+
+    it("n'écoute les signaux que pendant que le serveur tourne", async () => {
+        quiet();
+        const before = process.listenerCount("SIGTERM");
+        const { kernel } = await boot();
+
+        expect(process.listenerCount("SIGTERM")).toBe(before + 1);
+        await kernel.stop();
+        expect(process.listenerCount("SIGTERM")).toBe(before);
+    });
+});
