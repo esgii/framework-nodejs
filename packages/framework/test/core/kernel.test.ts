@@ -1,0 +1,220 @@
+import { createServer } from "node:http";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { FrameworkConfig } from "../../src/core/config.js";
+import { createKernel, type Kernel } from "../../src/core/kernel.js";
+import { ConfigError } from "../../src/core/validate-config.js";
+import { json } from "../../src/http/response.js";
+import { RouteError } from "../../src/router/errors.js";
+import { Route } from "../../src/router/route.js";
+
+/** Réserve un port libre auprès du système, puis le relâche pour le donner au kernel. */
+async function freePort(): Promise<number> {
+    const probe = createServer();
+    await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
+    const address = probe.address();
+    await new Promise<void>((resolve) => probe.close(() => resolve()));
+    if (address === null || typeof address === "string") throw new Error("pas de port");
+    return address.port;
+}
+
+/** Une config valide ; `overrides` remplace des parties entières (server, env…). */
+function config(port: number, overrides: Partial<FrameworkConfig> = {}): FrameworkConfig {
+    return {
+        env: "test",
+        server: { host: "127.0.0.1", port, bodyLimitBytes: 100 },
+        database: { url: "postgres://postgres:test@localhost:5432/test" },
+        auth: { jwtSecret: "x".repeat(32), jwtTtlSeconds: 3600, bcryptCost: 12 },
+        cors: { enabled: false, origins: [] },
+        uploads: { dir: "uploads", maxBytes: 5_000_000, allowedTypes: ["image/png"] },
+        securityHeaders: { "X-Frame-Options": "DENY" },
+        rateLimit: { max: 100, windowMs: 60_000 },
+        api: { defaultVersion: "v1" },
+        ...overrides,
+    };
+}
+
+/** Les kernels créés par un test, arrêtés après lui : aucun serveur ne survit au test. */
+const kernels: Kernel[] = [];
+
+/** Crée et démarre un kernel ; renvoie l'adresse de base, ex. http://127.0.0.1:51234 */
+async function boot(overrides: Partial<FrameworkConfig> = {}): Promise<{ kernel: Kernel; base: string }> {
+    const port = await freePort();
+    const kernel = createKernel(config(port, overrides));
+    kernels.push(kernel);
+    await kernel.start();
+    return { kernel, base: `http://127.0.0.1:${port}` };
+}
+
+afterEach(async () => {
+    await Promise.all(kernels.splice(0).map((kernel) => kernel.stop()));
+    vi.restoreAllMocks();
+});
+
+/** Le logger et le gestionnaire d'erreurs écrivent dans la console : on les fait taire. */
+function quiet(): void {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+}
+
+describe("createKernel : les 4 étapes", () => {
+    it("1. valide la config d'abord : une config fausse lève ConfigError", () => {
+        const bad = config(3000, { auth: { jwtSecret: "", jwtTtlSeconds: 3600, bcryptCost: 12 } });
+
+        expect(() => createKernel(bad)).toThrow(ConfigError);
+    });
+
+    it("1. s'arrête avant les routes : après une config fausse, le registre n'est pas figé", () => {
+        const bad = config(3000, { auth: { jwtSecret: "", jwtTtlSeconds: 3600, bcryptCost: 12 } });
+
+        expect(() => createKernel(bad)).toThrow(ConfigError);
+        // Si l'étape 3 avait eu lieu, déclarer une route lèverait RouteError.
+        expect(() => Route.get("/apres", () => json({}))).not.toThrow();
+    });
+
+    it("3. fige les routes : on ne peut plus en déclarer après createKernel", () => {
+        kernels.push(createKernel(config(3000)));
+
+        expect(() => Route.get("/trop-tard", () => json({}))).toThrow(RouteError);
+    });
+
+    it("3 et 4. sert une route déclarée avant, avec la version par défaut", async () => {
+        quiet();
+        Route.get("/status", () => json({ status: "ok" }));
+        const { base } = await boot();
+
+        const response = await fetch(`${base}/v1/status`);
+
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({ status: "ok" });
+    });
+});
+
+describe("le traitement d'une requête", () => {
+    it("passe le corps JSON au contrôleur dans ctx.body", async () => {
+        quiet();
+        Route.post("/echo", (ctx) => json({ received: ctx.body }));
+        const { base } = await boot();
+
+        const response = await fetch(`${base}/v1/echo`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ title: "Lisbonne" }),
+        });
+
+        expect(await response.json()).toEqual({ received: { title: "Lisbonne" } });
+    });
+
+    it("répond 400 à un JSON invalide, sans appeler le contrôleur", async () => {
+        quiet();
+        let called = false;
+        Route.post("/echo", () => {
+            called = true;
+            return json({});
+        });
+        const { base } = await boot();
+
+        const response = await fetch(`${base}/v1/echo`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: "{title:",
+        });
+
+        expect(response.status).toBe(400);
+        expect(called).toBe(false);
+    });
+
+    it("répond 404 au format d'erreur unique, avec les en-têtes de sécurité", async () => {
+        quiet();
+        const { base } = await boot();
+
+        const response = await fetch(`${base}/v1/inconnue`);
+
+        expect(response.status).toBe(404);
+        expect(response.headers.get("x-frame-options")).toBe("DENY");
+        expect(await response.json()).toEqual({ error: { code: "NOT_FOUND", message: "Route not found", details: [] } });
+    });
+
+    it("écrit une ligne de journal par requête", async () => {
+        quiet();
+        Route.get("/status", () => json({}));
+        const { base } = await boot();
+
+        await fetch(`${base}/v1/status`);
+
+        expect(console.log).toHaveBeenCalledTimes(1);
+    });
+
+    it("en développement, une erreur interne montre ses détails", async () => {
+        quiet();
+        Route.get("/panne", () => {
+            throw new Error("panne");
+        });
+        const { base } = await boot({ env: "development" });
+
+        const body = await (await fetch(`${base}/v1/panne`)).json();
+
+        expect(body.error.debug.message).toBe("panne");
+    });
+
+    it("en production, une erreur interne reste générique", async () => {
+        quiet();
+        Route.get("/panne", () => {
+            throw new Error("panne");
+        });
+        const { base } = await boot({ env: "production" });
+
+        const response = await fetch(`${base}/v1/panne`);
+        const body = await response.json();
+
+        expect(response.status).toBe(500);
+        expect(body.error.debug).toBeUndefined();
+    });
+});
+
+describe("kernel.use", () => {
+    it("ajoute un middleware global, exécuté pour toutes les requêtes", async () => {
+        quiet();
+        Route.get("/status", () => json({}));
+        const { kernel, base } = await boot();
+
+        const seen: string[] = [];
+        kernel.use(async (ctx, next) => {
+            seen.push(String(ctx.req.url));
+            const response = await next();
+            return { ...response, headers: { ...response.headers, "x-global": "oui" } };
+        });
+
+        expect((await fetch(`${base}/v1/status`)).headers.get("x-global")).toBe("oui");
+        // Global : il tourne aussi quand aucune route ne correspond.
+        await fetch(`${base}/v1/inconnue`);
+        expect(seen).toEqual(["/v1/status", "/v1/inconnue"]);
+    });
+});
+
+describe("start et stop", () => {
+    it("start échoue si le port est déjà pris", async () => {
+        quiet();
+        const { base } = await boot();
+        const port = Number(new URL(base).port);
+        const second = createKernel(config(port));
+        kernels.push(second);
+
+        await expect(second.start()).rejects.toThrow();
+    });
+
+    it("stop ferme le serveur : il ne répond plus", async () => {
+        quiet();
+        Route.get("/status", () => json({}));
+        const { kernel, base } = await boot();
+
+        await kernel.stop();
+
+        await expect(fetch(`${base}/v1/status`)).rejects.toThrow();
+    });
+
+    it("stop fonctionne même si start n'a jamais été appelé", async () => {
+        const kernel = createKernel(config(3000));
+
+        await expect(kernel.stop()).resolves.toBeUndefined();
+    });
+});
