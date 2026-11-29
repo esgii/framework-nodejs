@@ -4,13 +4,13 @@ API de carnets de voyage, construite sur un framework HTTP maison (`packages/fra
 
 ## Commandes
 
-| Commande | Rôle |
-|---|---|
-| `npm run dev` | Lance l'API en développement (tsx watch, lit `.env`) |
-| `npm run typecheck` | Vérifie les types de tout le monorepo |
-| `npm test` | Lance les tests avec le seuil de couverture à 100 % |
-| `npm run build` | Construit le bundle de production dans `dist/` |
-| `npm start` | Lance le bundle (`dist/main.js`), lit `.env` s'il existe |
+| Commande             | Rôle                                                                   |
+| -------------------- | ---------------------------------------------------------------------- |
+| `npm run dev`        | Lance l'API en développement (tsx watch, lit `.env`)                   |
+| `npm run typecheck`  | Vérifie les types de tout le monorepo                                  |
+| `npm test`           | Lance les tests avec le seuil de couverture à 100 %                    |
+| `npm run build`      | Construit le bundle de production dans `dist/`                         |
+| `npm start`          | Lance le bundle (`dist/main.js`), lit `.env` s'il existe               |
 | `npm run check-deps` | Échoue si un `package.json` contient une dépendance hors liste blanche |
 
 ## Image Docker
@@ -27,7 +27,7 @@ docker build -t carnet-api .
 docker run --rm --env-file .env -p 3000:3000 carnet-api
 ```
 
-Le `HEALTHCHECK` interroge `GET /v1/status` : il restera en échec tant que le serveur HTTP (kernel) et la route de statut n'existent pas. La copie des migrations SQL sera ajoutée avec DB-01.
+Le `HEALTHCHECK` interroge `GET /v1/status` : il restera en échec tant que le serveur HTTP (kernel) et la route de statut n'existent pas. Les migrations SQL ne sont pas dans l'image : c'est le conteneur `db` qui les lit (voir « Création des tables »).
 
 ## Docker Compose
 
@@ -100,7 +100,9 @@ Après un redémarrage de la machine, Apache, Docker et les conteneurs (`restart
 
 ### Création des tables
 
-Le docker-compose monte `apps/api/migrations/001_init.sql` dans `/docker-entrypoint-initdb.d/` du service `db`. Postgres l'exécute **une seule fois**, au premier démarrage, quand le volume `pgdata` est vide. Sur une première installation, les tables sont donc créées sans rien faire.
+Le docker-compose monte le dossier `apps/api/migrations/` dans `/docker-entrypoint-initdb.d/` du service `db`. Postgres exécute ses fichiers `.sql` dans l'ordre alphabétique (`001_init.sql`, puis `002_...`), **une seule fois**, au premier démarrage, quand le volume `pgdata` est vide. Sur une première installation, les tables sont donc créées sans rien faire.
+
+Le test `apps/test/schema.test.ts` applique `001_init.sql` sur une base vide et vérifie les contraintes (email unique, clés étrangères, suppressions en cascade). Il est lancé par `npm test`.
 
 Si le volume existe déjà (base créée avant ce montage), le fichier n'est pas rejoué. Deux possibilités :
 

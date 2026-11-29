@@ -12,7 +12,7 @@ const TEST_URL =
   process.env["TEST_DATABASE_URL"] ??
   "postgres://postgres:test@localhost:5432/test";
 const SCHEMA = `db02_${process.pid}`;
-const MIGRATION = new URL("../migrations/001_init.sql", import.meta.url);
+const MIGRATION = new URL("../api/migrations/001_init.sql", import.meta.url);
 
 // Un seul client, donc une seule connexion : le search_path reste le même pour tout le fichier.
 const client = new pg.Client({ connectionString: TEST_URL });
@@ -44,8 +44,9 @@ async function errorCode(
   try {
     await client.query(sql, params);
     return undefined;
-  } catch (error) {
-    return (error as { code?: string }).code;
+  } catch (error: unknown) {
+    // une erreur de la base porte son code PostgreSQL (23505, 23503...)
+    return error instanceof pg.DatabaseError ? error.code : undefined;
   }
 }
 
