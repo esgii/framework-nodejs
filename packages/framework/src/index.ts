@@ -104,3 +104,4 @@ export {
   createRateLimit,
   type RateLimitOptions,
 } from "./middleware/rate-limit.ts";
+export { compression } from "./middleware/compression.ts";
