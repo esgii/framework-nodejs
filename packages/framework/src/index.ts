@@ -109,6 +109,9 @@ export {
 export { authenticate } from "./middleware/auth.ts";
 export type { AuthOptions } from "./middleware/auth.ts";
 export { requireRole } from "./middleware/role.ts";
+// Le kernel : valide la config, ouvre la base, prépare les routes, lance le serveur (§ 2.1).
+export { createKernel } from "./core/kernel.js";
+export type { Kernel } from "./core/kernel.js";
 export {
   createRateLimit,
   type RateLimitOptions,
