@@ -26,6 +26,8 @@ export type { MultipartBody, UploadedFile } from "./http/multipart.ts";
 // FIL-02 : puis le range dans le répertoire de stockage, sous un nom généré.
 export { saveUpload } from "./files/storage.ts";
 export type { StoredFile } from "./files/storage.ts";
+// FIL-03 : et le renvoie en flux : Route.get('/uploads/{path*}', serveUploads(config.uploads)).
+export { serveFile, serveUploads } from "./files/serve.ts";
 
 // Les erreurs que l'app peut lancer : le gestionnaire les envoie au format unique .
 // La classe HttpError remplace ici l'interface du même nom venue de types.ts :

@@ -14,6 +14,8 @@ import {
   readMultipart,
   registerSerializer,
   saveUpload,
+  serveFile,
+  serveUploads,
   TooManyRequestsError,
   UnauthorizedError,
   UnprocessableError,
@@ -40,6 +42,11 @@ describe("public API", () => {
 
   it("lets the app store an uploaded file (FIL-02)", () => {
     expect(saveUpload).toBeTypeOf("function");
+  });
+
+  it("lets the app serve stored files (FIL-03)", () => {
+    expect(serveFile).toBeTypeOf("function");
+    expect(serveUploads).toBeTypeOf("function");
   });
 
   it("lets the app throw every useful HTTP error (CTL-07)", () => {

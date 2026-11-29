@@ -18,6 +18,16 @@ const EXTENSIONS: Readonly<Record<string, string>> = {
   "text/plain": ".txt",
 };
 
+/**
+ * Le chemin inverse, pour renvoyer un fichier (FIL-03) : "a.png" → "image/png".
+ * Extension inconnue → application/octet-stream (« des octets, sans plus de précision »).
+ */
+export function contentTypeFor(name: string): string {
+  const extension = path.extname(name).toLowerCase();
+  const found = Object.entries(EXTENSIONS).find(([, ext]) => ext === extension);
+  return found === undefined ? "application/octet-stream" : found[0];
+}
+
 /** Ce qu'on sait d'un fichier une fois rangé. `name` sert à le retrouver (FIL-03). */
 export interface StoredFile {
   /** Nom généré par le serveur : "3f2b...-....png". Jamais celui du client. */
