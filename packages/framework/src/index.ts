@@ -110,3 +110,6 @@ export {
 export { authenticate } from "./middleware/auth.ts";
 export type { AuthOptions } from "./middleware/auth.ts";
 export { requireRole } from "./middleware/role.ts";
+// Jetons de connexion (SEC-02) : l'app signe un jeton à la connexion.
+export { signToken } from "./security/token.ts";
+export type { Role, TokenPayload } from "./security/token.ts";

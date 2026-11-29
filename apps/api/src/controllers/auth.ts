@@ -1,17 +1,22 @@
 import {
     ConflictError,
     created,
+    from,
     hashPassword,
     insert,
     isUniqueViolation,
+    json,
+    signToken,
+    UnauthorizedError,
     UnprocessableError,
     v,
+    verifyPassword,
     type Context,
     type HttpResponse,
 } from "@carnet/framework";
 import { config } from "../config.js";
 import { db } from "../database.js";
-import { registerBody } from "../schemas.js";
+import { loginBody, registerBody } from "../schemas.js";
 
 /** La ligne renvoyée par RETURNING : vérifiée comme toute donnée venue de la base. */
 const userRow = v.object({
@@ -69,4 +74,50 @@ export async function register(ctx: Context): Promise<HttpResponse> {
         displayName: user.value.display_name,
         role: user.value.role,
     });
+}
+
+/** Ce qu'il faut pour vérifier une connexion : jamais renvoyé au client. */
+const credentialsRow = v.object({
+    id: v.number(),
+    password_hash: v.string(),
+    role: v.enum(["user", "admin"]),
+});
+
+/**
+ * Un hash qui ne correspond à aucun mot de passe, calculé une seule fois au premier login.
+ * Il sert quand l'email est inconnu : on compare quand même un mot de passe,
+ * pour que la réponse prenne le même temps qu'avec un vrai compte.
+ */
+let dummyHash: Promise<string> | undefined;
+
+/**
+ * POST /v1/auth/login : email + mot de passe → jeton signé (§ 3.1).
+ * Compte inconnu et mauvais mot de passe donnent exactement la même 401 :
+ * sinon, on pourrait deviner quels emails ont un compte.
+ */
+export async function login(ctx: Context): Promise<HttpResponse> {
+    const input = loginBody.parse(ctx.body);
+    if (!input.ok) {
+        throw new UnprocessableError(input.errors);
+    }
+    const { email, password } = input.value;
+
+    // En minuscules, comme à l'inscription.
+    const user = await from("users")
+        .select("id", "password_hash", "role")
+        .where("email", "=", email.toLowerCase())
+        .first(db(), credentialsRow);
+
+    // bcrypt tourne dans les deux cas : un compte inconnu ne répond pas plus vite.
+    dummyHash ??= hashPassword("compte-inexistant", config.auth.bcryptCost);
+    const hash = user?.password_hash ?? (await dummyHash);
+    const valid = await verifyPassword(password, hash);
+
+    if (user === null || !valid) {
+        throw new UnauthorizedError("Invalid credentials");
+    }
+
+    // Le jeton ne contient que l'id et le rôle, et expire après jwtTtlSeconds.
+    const token = signToken({ sub: user.id, role: user.role }, config.auth.jwtSecret, config.auth.jwtTtlSeconds);
+    return json({ token });
 }

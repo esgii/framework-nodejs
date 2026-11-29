@@ -4,8 +4,7 @@ import { createJourney, deleteJourney, updateJourney } from "./controllers/journ
 import { createStep, moveStep } from "./controllers/steps.js";
 import { status } from "./controllers/status.js";
 import type { Metrics } from "./metrics.js";
-import { register } from "./controllers/auth.js";
-
+import { login, register } from "./controllers/auth.js";
 /**
  * Toutes les routes de l'app, rangées par niveau d'accès puis par version.
  * Appelée par main.ts AVANT createKernel : le kernel fige le registre.
@@ -33,7 +32,8 @@ export function registerRoutes(config: FrameworkConfig, metrics: Metrics): void 
 
     // Comptes (§ 3.1)
     Route.post("/auth/register", register).name("auth.register");
-    // À venir : connexion, liste et détail des carnets publics.
+    Route.post("/auth/login", login).name("auth.login");
+    // À venir : liste et détail des carnets publics.
 });
 
     /** Authentifié : un jeton valide est obligatoire. */
