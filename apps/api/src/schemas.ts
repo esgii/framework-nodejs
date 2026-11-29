@@ -26,7 +26,7 @@ const offset = v.number({ int: true, min: 0, coerce: true }).default(0);
 
 // ─── Comptes ──────────────────────────────────────────────────────────────
 
-/** POST /register. 72 octets max : bcrypt ignore la suite (hashPassword le revérifie). */
+/** POST /auth/register. 72 octets max : bcrypt ignore la suite (hashPassword le revérifie). */
 export const registerBody = v.object({
     email: v.email(),
     password: v.string({ min: 8, max: 72 }),
@@ -34,7 +34,7 @@ export const registerBody = v.object({
 });
 export type RegisterBody = Infer<typeof registerBody>;
 
-/** POST /login. Pas de longueur minimale ici : un mot de passe faux reçoit la même réponse qu'un compte inconnu. */
+/** POST /auth/login. Pas de longueur minimale ici : un mot de passe faux reçoit la même réponse qu'un compte inconnu. */
 export const loginBody = v.object({
     email: v.email(),
     password: v.string({ min: 1, max: 72 }),

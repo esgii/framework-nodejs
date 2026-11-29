@@ -1,6 +1,7 @@
 import { ConfigError, type Kernel } from "@carnet/framework";
 import { createApp } from "./app.js";
 import { config } from "./config.js";
+import { setDatabase } from "./database.js";
 
 /** Crée le kernel ; une config incorrecte arrête le programme avec un message clair. */
 function boot(): Kernel {

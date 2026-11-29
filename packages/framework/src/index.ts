@@ -20,15 +20,6 @@ export {
 export { registerSerializer } from "./http/serializers.ts";
 export type { SerializerFn } from "./http/serializers.ts";
 
-// Envoi de fichiers (FIL-01) : le contrôleur d'une route d'envoi lit le formulaire.
-export { readMultipart } from "./http/multipart.ts";
-export type { MultipartBody, UploadedFile } from "./http/multipart.ts";
-// FIL-02 : puis le range dans le répertoire de stockage, sous un nom généré.
-export { saveUpload } from "./files/storage.ts";
-export type { StoredFile } from "./files/storage.ts";
-// FIL-03 : et le renvoie en flux : Route.get('/uploads/{path*}', serveUploads(config.uploads)).
-export { serveFile, serveUploads } from "./files/serve.ts";
-
 // Les erreurs que l'app peut lancer : le gestionnaire les envoie au format unique .
 // La classe HttpError remplace ici l'interface du même nom venue de types.ts :
 // elle l'implémente, donc rien ne change pour ceux qui l'utilisaient comme type.
@@ -60,6 +51,10 @@ export type {
 } from "./core/config.js";
 
 export { ConfigError, validateConfig } from "./core/validate-config.js";
+
+// Le kernel : valide la config, ouvre la base, prépare les routes, lance le serveur (§ 2.1).
+export { createKernel } from "./core/kernel.js";
+export type { Kernel } from "./core/kernel.js";
 export type { ConfigIssue } from "./core/validate-config.js";
 export { Route } from "./router/route.js";
 export type { RouteBuilder } from "./router/route.js";
@@ -104,6 +99,8 @@ export {
 export type { Row } from "./db/write.ts";
 export { RowDecodeError } from "./db/decode.ts";
 export type { Decoder } from "./db/decode.ts";
+export { isUniqueViolation } from "./db/connection.ts";
+export type { DatabaseHandle } from "./db/connection.ts";
 export {
   hashPassword,
   MAX_PASSWORD_BYTES,
@@ -113,11 +110,3 @@ export {
 export { authenticate } from "./middleware/auth.ts";
 export type { AuthOptions } from "./middleware/auth.ts";
 export { requireRole } from "./middleware/role.ts";
-// Le kernel : valide la config, ouvre la base, prépare les routes, lance le serveur (§ 2.1).
-export { createKernel } from "./core/kernel.js";
-export type { Kernel } from "./core/kernel.js";
-export {
-  createRateLimit,
-  type RateLimitOptions,
-} from "./middleware/rate-limit.ts";
-export { compression } from "./middleware/compression.ts";

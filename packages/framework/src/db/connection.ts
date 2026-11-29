@@ -37,8 +37,8 @@ export type DatabaseErrorHandler = (error: Error) => void;
  * Le kernel l'ouvre au démarrage et le ferme à l'arrêt.
  */
 export function createDatabase(
-  url: string,
-  onError: DatabaseErrorHandler,
+    url: string,
+    onError: DatabaseErrorHandler,
 ): Database {
   const pool = new pg.Pool({ connectionString: url });
   // Une connexion inactive coupée par la base émet "error" sur le pool :
@@ -120,13 +120,13 @@ function onClient(client: pg.PoolClient): Database {
 
     async close() {
       throw new QueryError(
-        "Cannot close the database from inside a transaction",
+          "Cannot close the database from inside a transaction",
       );
     },
 
     async transaction() {
       throw new QueryError(
-        "Nested transactions are not supported: use trx directly",
+          "Nested transactions are not supported: use trx directly",
       );
     },
   };
@@ -135,4 +135,48 @@ function onClient(client: pg.PoolClient): Database {
 function toResult(result: pg.QueryResult): QueryResult {
   // rowCount vaut null pour les commandes qui ne comptent pas de lignes (SET…).
   return { rows: result.rows, rowCount: result.rowCount ?? 0 };
+}
+
+/**
+ * Ce que l'app reçoit (kernel.db) pour exécuter les requêtes construites :
+ *
+ *   await insert("users", row).returning("id").run(kernel.db);
+ *
+ * Le type n'a aucune méthode : l'app ne peut pas écrire db.query("SELECT …").
+ * Seuls les builders du framework retrouvent la vraie connexion derrière (§ 2.7 : pas de SQL brut).
+ */
+export interface DatabaseHandle {
+  readonly kind: "database";
+}
+
+/** La vraie connexion derrière chaque poignée donnée à l'app. */
+const connections = new WeakMap<DatabaseHandle, Database>();
+
+/** Crée la poignée que le kernel donne à l'app ; elle ne sert qu'avec les builders. */
+export function createHandle(db: Database): DatabaseHandle {
+  const handle: DatabaseHandle = Object.freeze({ kind: "database" });
+  connections.set(handle, db);
+  return handle;
+}
+
+/**
+ * Pour les builders : la connexion à utiliser. Une Database (tests, transaction)
+ * est prise telle quelle ; une poignée est traduite en sa connexion.
+ */
+export function resolveDatabase(db: Database | DatabaseHandle): Database {
+  if ("query" in db) return db;
+  const found = connections.get(db);
+  if (found === undefined) {
+    // Une poignée fabriquée à la main ({ kind: "database" }) n'ouvre rien.
+    throw new QueryError("Unknown database handle: use kernel.db");
+  }
+  return found;
+}
+
+/**
+ * Vrai si PostgreSQL a refusé l'écriture à cause d'une contrainte UNIQUE (code 23505),
+ * par exemple un email déjà pris. L'app en fait un 409 sans connaître les codes de PostgreSQL.
+ */
+export function isUniqueViolation(error: unknown): boolean {
+  return error instanceof Error && "code" in error && error.code === "23505";
 }

@@ -4,6 +4,7 @@ import { createJourney, deleteJourney, updateJourney } from "./controllers/journ
 import { createStep, moveStep } from "./controllers/steps.js";
 import { status } from "./controllers/status.js";
 import type { Metrics } from "./metrics.js";
+import { register } from "./controllers/auth.js";
 
 /**
  * Toutes les routes de l'app, rangées par niveau d'accès puis par version.
@@ -29,8 +30,11 @@ export function registerRoutes(config: FrameworkConfig, metrics: Metrics): void 
         // Route de métriques (APP-44) : requêtes par statut, 429, temps de réponse, effet de la compression.
         // Publique comme /status : elle ne contient que des compteurs, aucune donnée de compte.
         Route.get("/metrics", metrics.show).name("metrics");
-        // À venir : inscription, connexion, liste et détail des carnets publics.
-    });
+
+    // Comptes (§ 3.1)
+    Route.post("/auth/register", register).name("auth.register");
+    // À venir : connexion, liste et détail des carnets publics.
+});
 
     /** Authentifié : un jeton valide est obligatoire. */
     Route.group({ middleware: [auth], name: "user." }, () => {
