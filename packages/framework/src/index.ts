@@ -109,3 +109,8 @@ export {
 export { authenticate } from "./middleware/auth.ts";
 export type { AuthOptions } from "./middleware/auth.ts";
 export { requireRole } from "./middleware/role.ts";
+export {
+  createRateLimit,
+  type RateLimitOptions,
+} from "./middleware/rate-limit.ts";
+export { compression } from "./middleware/compression.ts";
