@@ -20,6 +20,10 @@ export {
 export { registerSerializer } from "./http/serializers.ts";
 export type { SerializerFn } from "./http/serializers.ts";
 
+// Envoi de fichiers (FIL-01) : le contrôleur d'une route d'envoi lit le formulaire.
+export { readMultipart } from "./http/multipart.ts";
+export type { MultipartBody, UploadedFile } from "./http/multipart.ts";
+
 // Les erreurs que l'app peut lancer : le gestionnaire les envoie au format unique .
 // La classe HttpError remplace ici l'interface du même nom venue de types.ts :
 // elle l'implémente, donc rien ne change pour ceux qui l'utilisaient comme type.

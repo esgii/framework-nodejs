@@ -11,6 +11,7 @@ import {
   MethodNotAllowedError,
   NotFoundError,
   PayloadTooLargeError,
+  readMultipart,
   registerSerializer,
   TooManyRequestsError,
   UnauthorizedError,
@@ -30,6 +31,10 @@ describe("public API", () => {
     });
 
     expect(out).toBe("Rome,Paris");
+  });
+
+  it("lets the app read an uploaded form (FIL-01)", () => {
+    expect(readMultipart).toBeTypeOf("function");
   });
 
   it("lets the app throw every useful HTTP error (CTL-07)", () => {

@@ -8,22 +8,13 @@ function isJson(contentType: string | undefined): boolean {
 }
 
 /**
- * Lit et analyse le corps d'une requête JSON (§ 2.5), avec une taille maximale (§ 2.9).
+ * Lit tout le corps d'une requête en octets bruts, avec une taille maximale (§ 2.9).
+ * Partagé par le JSON (readBody) et les fichiers (readMultipart, FIL-01).
  *
  * - Le corps est lu morceau par morceau en comptant sa taille : au-delà de maxBytes → 413.
- * - JSON invalide → 400.
- * - Corps vide → undefined.
- * - Autre type que JSON → undefined, sans rien lire : le flux reste intact
- *   pour le téléversement de fichiers, qui le lira lui-même.
- *
- * Le résultat est unknown : on ne sait pas ce que le client a envoyé avant
- * de l'avoir validé (la validation vient ensuite).
+ * - Les octets sont rendus tels quels (Buffer) : c'est à l'appelant de les interpréter.
  */
-export function readBody(req: IncomingMessage, maxBytes: number): Promise<unknown> {
-    if (!isJson(req.headers["content-type"])) {
-        return Promise.resolve(undefined);
-    }
-
+export function readRaw(req: IncomingMessage, maxBytes: number): Promise<Buffer> {
     return new Promise((resolve, reject) => {
         const chunks: Buffer[] = [];
         let size = 0;
@@ -43,24 +34,40 @@ export function readBody(req: IncomingMessage, maxBytes: number): Promise<unknow
             chunks.push(chunk);
         });
 
-        req.on("end", () => {
-            // La promesse est déjà rejetée en 413 : rien à faire.
-            if (tooLarge) return;
-            const text = Buffer.concat(chunks).toString("utf8");
-            if (text === "") {
-                resolve(undefined);
-                return;
-            }
-            try {
-                // Annoté unknown : JSON.parse renvoie any, qu'on ne laisse pas sortir.
-                const value: unknown = JSON.parse(text);
-                resolve(value);
-            } catch {
-                reject(new BadRequestError("Invalid JSON body"));
-            }
-        });
+        // Si la promesse est déjà rejetée en 413, cet appel ne change plus rien.
+        req.on("end", () => resolve(Buffer.concat(chunks)));
 
         // Connexion coupée pendant la lecture.
         req.on("error", reject);
     });
+}
+
+/**
+ * Lit et analyse le corps d'une requête JSON (§ 2.5), avec une taille maximale (§ 2.9).
+ *
+ * - Au-delà de maxBytes → 413 (readRaw).
+ * - JSON invalide → 400.
+ * - Corps vide → undefined.
+ * - Autre type que JSON → undefined, sans rien lire : le flux reste intact
+ *   pour le téléversement de fichiers, qui le lira lui-même (readMultipart).
+ *
+ * Le résultat est unknown : on ne sait pas ce que le client a envoyé avant
+ * de l'avoir validé (la validation vient ensuite).
+ */
+export async function readBody(req: IncomingMessage, maxBytes: number): Promise<unknown> {
+    if (!isJson(req.headers["content-type"])) {
+        return undefined;
+    }
+
+    const text = (await readRaw(req, maxBytes)).toString("utf8");
+    if (text === "") {
+        return undefined;
+    }
+    try {
+        // Annoté unknown : JSON.parse renvoie any, qu'on ne laisse pas sortir.
+        const value: unknown = JSON.parse(text);
+        return value;
+    } catch {
+        throw new BadRequestError("Invalid JSON body");
+    }
 }
