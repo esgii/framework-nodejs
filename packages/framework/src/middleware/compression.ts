@@ -44,7 +44,7 @@ export function compression(threshold = 1024): Middleware {
     // déjà compressé, ou client qui ne sait pas lire gzip
     if (
       headers["content-encoding"] !== undefined ||
-      !acceptsGzip(ctx.req.headers["accept-encoding"])
+      !acceptsGzip(ctx.headers["accept-encoding"])
     ) {
       return { ...response, headers };
     }

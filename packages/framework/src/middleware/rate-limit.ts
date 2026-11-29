@@ -1,5 +1,6 @@
 import type { Middleware } from "../types.ts";
 import { json } from "../http/response.ts";
+import { TooManyRequestsError } from "../http/errors.ts";
 
 export interface RateLimitOptions {
   max: number;
@@ -22,18 +23,8 @@ export function createRateLimit(options: RateLimitOptions) {
       const oldest = list[0] ?? Date.now();
       const waitMs = oldest + options.windowMs - Date.now();
       const retryAfter = Math.max(1, Math.ceil(waitMs / 1000));
-      const response = json(
-        {
-          error: {
-            code: "too_many_requests",
-            message: "Too many requests",
-            details: [],
-          },
-        },
-        429,
-      );
-      response.headers["retry-after"] = String(retryAfter);
-      return response;
+      // l'erreur porte le statut 429, le code TOO_MANY_REQUESTS et l'en-tête Retry-After
+      throw new TooManyRequestsError(retryAfter);
     }
     list.push(Date.now());
     const timer = setTimeout(() => {

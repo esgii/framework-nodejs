@@ -2,8 +2,9 @@ import { IncomingMessage } from "node:http";
 import { Socket } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildContext } from "../../src/http/context.js";
+import { TooManyRequestsError } from "../../src/http/errors.js";
 import { json } from "../../src/http/response.js";
-import { createRateLimit } from "../../src/middleware/rate-limit.ts";
+import { createRateLimit } from "../../src/middleware/rate-limit.js";
 import type { Context } from "../../src/types.js";
 
 // contexte dont l'IP est choisie par le test (via x-forwarded-for)
@@ -11,6 +12,21 @@ function contextFrom(ip: string): Context {
   const req = new IncomingMessage(new Socket());
   req.headers = { "x-forwarded-for": ip };
   return buildContext(req, null, {}, true);
+}
+
+// attend un refus 429 et renvoie l'erreur, pour pouvoir lire ses en-têtes
+async function tooMany(
+  promise: Promise<unknown>,
+): Promise<TooManyRequestsError> {
+  const error: unknown = await promise.then(
+    () => null,
+    (e: unknown) => e,
+  );
+  expect(error).toBeInstanceOf(TooManyRequestsError);
+  if (!(error instanceof TooManyRequestsError)) {
+    throw new Error("pas de 429");
+  }
+  return error;
 }
 
 describe("createRateLimit", () => {
@@ -38,21 +54,15 @@ describe("createRateLimit", () => {
     expect(next).toHaveBeenCalledTimes(2);
   });
 
-  it("répond 429 au-delà de la limite, sans appeler next", async () => {
+  it("lève une 429 au format unique au-delà de la limite, sans appeler next", async () => {
     const ctx = contextFrom("1.1.1.1");
     await limiter.middleware(ctx, next);
     await limiter.middleware(ctx, next);
 
-    const res = await limiter.middleware(ctx, next);
+    const error = await tooMany(limiter.middleware(ctx, next));
 
-    expect(res.status).toBe(429);
-    expect(res.body).toEqual({
-      error: {
-        code: "too_many_requests",
-        message: "Too many requests",
-        details: [],
-      },
-    });
+    expect(error.status).toBe(429);
+    expect(error.code).toBe("TOO_MANY_REQUESTS");
     expect(next).toHaveBeenCalledTimes(2);
   });
 
@@ -62,16 +72,16 @@ describe("createRateLimit", () => {
     await limiter.middleware(ctx, next); // t = 0
 
     vi.advanceTimersByTime(4_300); // t = 4,3 s : il reste 5,7 s
-    const res = await limiter.middleware(ctx, next);
+    const error = await tooMany(limiter.middleware(ctx, next));
 
-    expect(res.headers["retry-after"]).toBe("6");
+    expect(error.headers["retry-after"]).toBe("6");
   });
 
   it("accepte de nouveau quand la fenêtre est passée", async () => {
     const ctx = contextFrom("1.1.1.1");
     await limiter.middleware(ctx, next);
     await limiter.middleware(ctx, next);
-    expect((await limiter.middleware(ctx, next)).status).toBe(429);
+    await tooMany(limiter.middleware(ctx, next));
 
     vi.advanceTimersByTime(10_000); // les deux requêtes expirent
 
@@ -84,7 +94,7 @@ describe("createRateLimit", () => {
     await limiter.middleware(a, next);
     await limiter.middleware(a, next);
 
-    expect((await limiter.middleware(a, next)).status).toBe(429);
+    await tooMany(limiter.middleware(a, next));
     expect((await limiter.middleware(b, next)).status).toBe(200);
   });
 
@@ -92,10 +102,11 @@ describe("createRateLimit", () => {
     limiter.stop();
     limiter = createRateLimit({ max: 0, windowMs: 10_000 });
 
-    const res = await limiter.middleware(contextFrom("1.1.1.1"), next);
+    const error = await tooMany(
+      limiter.middleware(contextFrom("1.1.1.1"), next),
+    );
 
-    expect(res.status).toBe(429);
-    expect(res.headers["retry-after"]).toBe("10");
+    expect(error.headers["retry-after"]).toBe("10");
     expect(next).not.toHaveBeenCalled();
   });
 
