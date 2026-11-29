@@ -13,6 +13,7 @@ import {
   PayloadTooLargeError,
   readMultipart,
   registerSerializer,
+  saveUpload,
   TooManyRequestsError,
   UnauthorizedError,
   UnprocessableError,
@@ -35,6 +36,10 @@ describe("public API", () => {
 
   it("lets the app read an uploaded form (FIL-01)", () => {
     expect(readMultipart).toBeTypeOf("function");
+  });
+
+  it("lets the app store an uploaded file (FIL-02)", () => {
+    expect(saveUpload).toBeTypeOf("function");
   });
 
   it("lets the app throw every useful HTTP error (CTL-07)", () => {
