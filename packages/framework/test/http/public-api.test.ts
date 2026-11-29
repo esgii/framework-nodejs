@@ -11,7 +11,11 @@ import {
   MethodNotAllowedError,
   NotFoundError,
   PayloadTooLargeError,
+  readMultipart,
   registerSerializer,
+  saveUpload,
+  serveFile,
+  serveUploads,
   TooManyRequestsError,
   UnauthorizedError,
   UnprocessableError,
@@ -30,6 +34,19 @@ describe("public API", () => {
     });
 
     expect(out).toBe("Rome,Paris");
+  });
+
+  it("lets the app read an uploaded form (FIL-01)", () => {
+    expect(readMultipart).toBeTypeOf("function");
+  });
+
+  it("lets the app store an uploaded file (FIL-02)", () => {
+    expect(saveUpload).toBeTypeOf("function");
+  });
+
+  it("lets the app serve stored files (FIL-03)", () => {
+    expect(serveFile).toBeTypeOf("function");
+    expect(serveUploads).toBeTypeOf("function");
   });
 
   it("lets the app throw every useful HTTP error (CTL-07)", () => {

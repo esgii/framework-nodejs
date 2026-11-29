@@ -1,5 +1,7 @@
 import type {
+  Controller,
   HttpMethod,
+  Schema,
   Middleware,
   RouteDefinition,
   RouteController,
@@ -76,21 +78,45 @@ function register(
 }
 
 /**
+ * Options d'une route dont le schéma du corps produit le type B (VAL-07).
+ * Le même B sert au contrôleur : la sortie du validateur est l'entrée du contrôleur.
+ */
+export type TypedRouteOptions<B> = Omit<RouteOptions, "body"> & {
+  body?: Schema<B>;
+};
+
+/**
+ * Signature commune de Route.get/post/... :
+ * - P : les paramètres du chemin, déduits du contrôleur s'il est annoté ;
+ * - B : le corps, déduit du schéma `body` des options.
+ *
+ *   Route.post('/journeys', ({ body }) => created(body), { body: createJourney });
+ *   // body est typé { title: string; visibility: 'public' | 'private' }
+ *
+ * Un contrôleur qui attend un autre corps que celui du schéma ne compile pas.
+ */
+type Declare = <P extends Record<string, string> = Record<string, string>, B = unknown>(
+  path: string,
+  controller: Controller<P, B>,
+  options?: TypedRouteOptions<B>,
+) => RouteBuilder;
+
+/** Fabrique la fonction de déclaration d'une méthode HTTP. */
+function declare(method: HttpMethod): Declare {
+  return (path, controller, options) => register(method, path, controller, options);
+}
+
+/**
  * Point d'entrée statique, style Laravel : aucune instance à créer.
  *
  *   Route.get('/journeys/{id}', show).name('journeys.show').middleware(auth);
  */
 export const Route = {
-  get: (path: string, controller: RouteController, options?: RouteOptions) =>
-    register("GET", path, controller, options),
-  post: (path: string, controller: RouteController, options?: RouteOptions) =>
-    register("POST", path, controller, options),
-  put: (path: string, controller: RouteController, options?: RouteOptions) =>
-    register("PUT", path, controller, options),
-  patch: (path: string, controller: RouteController, options?: RouteOptions) =>
-    register("PATCH", path, controller, options),
-  delete: (path: string, controller: RouteController, options?: RouteOptions) =>
-    register("DELETE", path, controller, options),
+  get: declare("GET"),
+  post: declare("POST"),
+  put: declare("PUT"),
+  patch: declare("PATCH"),
+  delete: declare("DELETE"),
   group,
   /** Déclare des routes dans une version : Route.version('v2', () => { ... }). */
   version,
