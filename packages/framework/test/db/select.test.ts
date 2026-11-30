@@ -364,6 +364,30 @@ describe("agrégations", () => {
       'SELECT COUNT(*)::int AS "count" FROM "steps"',
     );
   });
+  it("compte sans doublon avec countDistinct (deux LEFT JOIN)", () => {
+    const q = from("journeys", "j")
+      .select("j.id")
+      .countDistinct("s.id", "step_count")
+      .countDistinct("c.id", "comment_count")
+      .leftJoin("steps", "s", "s.journey_id", "j.id")
+      .leftJoin("comments", "c", "c.journey_id", "j.id")
+      .groupBy("j.id");
+
+    expect(q.toSQL().text).toBe(
+      'SELECT "j"."id", COUNT(DISTINCT "s"."id")::int AS "step_count", COUNT(DISTINCT "c"."id")::int AS "comment_count" ' +
+        'FROM "journeys" AS "j" LEFT JOIN "steps" AS "s" ON "s"."journey_id" = "j"."id" ' +
+        'LEFT JOIN "comments" AS "c" ON "c"."journey_id" = "j"."id" GROUP BY "j"."id"',
+    );
+  });
+
+  it("refuse une injection dans countDistinct", () => {
+    expect(() =>
+      from("steps").countDistinct("id) FROM users; --", "n"),
+    ).toThrow(IdentifierError);
+    expect(() =>
+      from("steps").countDistinct("id", "n; DROP TABLE users"),
+    ).toThrow(IdentifierError);
+  });
 
   it("cumule plusieurs appels à groupBy", () => {
     expect(
