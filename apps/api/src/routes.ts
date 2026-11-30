@@ -1,5 +1,6 @@
-import { authenticate, json, requireRole, Route } from "@carnet/framework";
+import { authenticate, requireRole, Route } from "@carnet/framework";
 import { config } from "./config.js";
+import { status } from "./controllers/status.js";
 
 /**
  * Toutes les routes de l'app, rangées par niveau d'accès puis par version.
@@ -16,8 +17,8 @@ const auth = authenticate(config.auth.jwtSecret);
 
 /** Public : accessible sans jeton. */
 Route.group({ name: "public." }, () => {
-    // Route d'état : utilisée par le HEALTHCHECK Docker et pour la démonstration (§ 3.4).
-    Route.get("/status", () => json({ status: "ok" })).name("status");
+    // Route d'état (APP-43) : utilisée par le HEALTHCHECK Docker et pour la démonstration (§ 3.4).
+    Route.get("/status", status).name("status");
     // À venir : inscription, connexion, liste et détail des carnets publics.
 });
 
