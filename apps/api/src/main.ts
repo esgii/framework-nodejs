@@ -1,13 +1,13 @@
 import { ConfigError, createKernel, type Kernel } from "@carnet/framework";
 import { config } from "./config.js";
-
-// Les routes sont importées AVANT createKernel : le kernel fige le registre
-// de routes pendant sa création (étape 3).
-import "./routes.js";
+import { registerRoutes } from "./routes.js";
 
 /** Crée le kernel ; une config incorrecte arrête le programme avec un message clair. */
 function boot(): Kernel {
   try {
+    // Les routes sont déclarées AVANT createKernel : le kernel fige le registre
+    // de routes pendant sa création (étape 3).
+    registerRoutes(config);
     return createKernel(config);
   } catch (error: unknown) {
     if (error instanceof ConfigError) {

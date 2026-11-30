@@ -1,39 +1,47 @@
-import { authenticate, requireRole, Route } from "@carnet/framework";
-import { config } from "./config.js";
+import { authenticate, requireRole, Route, type FrameworkConfig } from "@carnet/framework";
+import { createJourney } from "./controllers/journeys.js";
 import { status } from "./controllers/status.js";
 
 /**
  * Toutes les routes de l'app, rangées par niveau d'accès puis par version.
- * Ce fichier est importé par main.ts AVANT createKernel : le kernel fige le registre.
+ * Appelée par main.ts AVANT createKernel : le kernel fige le registre.
+ *
+ * Une fonction plutôt qu'un fichier qui déclare tout en étant importé : les tests de l'app
+ * déclarent les routes à chaque test (le registre est vidé entre deux tests, QA-01),
+ * avec leur propre config (base de test, dossier d'uploads temporaire).
  *
  * Les middlewares globaux (journal, en-têtes de sécurité, CORS, lecture du corps)
  * sont branchés par le kernel : rien à répéter ici.
  */
+export function registerRoutes(config: FrameworkConfig): void {
+    /** Vérifie le jeton et remplit ctx.user ; 401 sans jeton valide. */
+    const auth = authenticate(config.auth.jwtSecret);
 
-/** Vérifie le jeton et remplit ctx.user ; 401 sans jeton valide. */
-const auth = authenticate(config.auth.jwtSecret);
+    // ─── v1 : la version par défaut (config.api.defaultVersion) ───────────────
 
-// ─── v1 : la version par défaut (config.api.defaultVersion) ───────────────
+    /** Public : accessible sans jeton. */
+    Route.group({ name: "public." }, () => {
+        // Route d'état (APP-43) : utilisée par le HEALTHCHECK Docker et pour la démonstration (§ 3.4).
+        Route.get("/status", status).name("status");
+        // À venir : inscription, connexion, liste et détail des carnets publics.
+    });
 
-/** Public : accessible sans jeton. */
-Route.group({ name: "public." }, () => {
-    // Route d'état (APP-43) : utilisée par le HEALTHCHECK Docker et pour la démonstration (§ 3.4).
-    Route.get("/status", status).name("status");
-    // À venir : inscription, connexion, liste et détail des carnets publics.
-});
+    /** Authentifié : un jeton valide est obligatoire. */
+    Route.group({ middleware: [auth], name: "user." }, () => {
+        // APP-22 : en multipart (couverture), donc pas de schéma sur la route :
+        // le contrôleur valide lui-même les champs du formulaire.
+        Route.post("/journeys", createJourney(config.uploads)).name("journeys.store");
+        // À venir : profil courant, modification de ses carnets, étapes, commentaires.
+    });
 
-/** Authentifié : un jeton valide est obligatoire. */
-Route.group({ middleware: [auth], name: "user." }, () => {
-    // À venir : profil courant, création et modification de ses carnets, étapes, commentaires.
-});
+    /** Admin : un jeton valide ET le rôle admin (401 sans jeton, 403 avec un autre rôle). */
+    Route.group({ prefix: "/admin", middleware: [auth, requireRole("admin")], name: "admin." }, () => {
+        // À venir : routes réservées aux administrateurs.
+    });
 
-/** Admin : un jeton valide ET le rôle admin (401 sans jeton, 403 avec un autre rôle). */
-Route.group({ prefix: "/admin", middleware: [auth, requireRole("admin")], name: "admin." }, () => {
-    // À venir : routes réservées aux administrateurs.
-});
+    // ─── v2 : la forme détaillée des carnets (§ 3.3) ──────────────────────────
 
-// ─── v2 : la forme détaillée des carnets (§ 3.3) ──────────────────────────
-
-Route.version("v2", () => {
-    // À venir : liste détaillée des carnets (auteur, couverture, tags, dates de modification).
-});
+    Route.version("v2", () => {
+        // À venir : liste détaillée des carnets (auteur, couverture, tags, dates de modification).
+    });
+}
