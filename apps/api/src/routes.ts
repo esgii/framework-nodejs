@@ -1,5 +1,6 @@
 import { authenticate, requireRole, Route, type FrameworkConfig } from "@carnet/framework";
 import { createJourney } from "./controllers/journeys.js";
+import { createStep } from "./controllers/steps.js";
 import { status } from "./controllers/status.js";
 
 /**
@@ -31,6 +32,8 @@ export function registerRoutes(config: FrameworkConfig): void {
         // APP-22 : en multipart (couverture), donc pas de schéma sur la route :
         // le contrôleur valide lui-même les champs du formulaire.
         Route.post("/journeys", createJourney(config.uploads)).name("journeys.store");
+        // APP-25 : seulement sur un carnet dont on est la propriétaire (404 sinon).
+        Route.post("/journeys/{journeyId}/steps", createStep(config.uploads)).name("journeys.steps.store");
         // À venir : profil courant, modification de ses carnets, étapes, commentaires.
     });
 
