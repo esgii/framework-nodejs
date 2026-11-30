@@ -1,7 +1,6 @@
 import {
   json,
   NotFoundError,
-  UnprocessableError,
   url,
   type Context,
   type HttpResponse,
@@ -22,14 +21,7 @@ import {
   type JourneyRow,
   type StepRow,
 } from "./queries.js";
-
-/** Le kernel ne valide que le corps : la query est validée ici, même format d'erreur (422). */
-function readListQuery(query: URLSearchParams): ListJourneysQuery {
-  const result = listJourneysQuery.parse(Object.fromEntries(query));
-  if (!result.ok) throw new UnprocessableError(result.errors);
-  // Une taille trop grande est ramenée au maximum, pas refusée (§ 3.4, APP-42).
-  return { ...result.value, size: Math.min(result.value.size, MAX_PAGE_SIZE) };
-}
+import { readPageQuery } from "../pagination.js";
 
 /** L'id de la personne connectée, ou null. Le jeton range l'id en texte ("42"). */
 function viewerId(ctx: Pick<Context, "user">): number | null {
@@ -65,7 +57,7 @@ function toV2(row: JourneyListRow, tags: string[]) {
 
 /** GET /v1/journeys : carnets publics, plus mes carnets privés si je suis connecté (APP-20). */
 export async function listJourneysV1(ctx: Context): Promise<HttpResponse> {
-  const filters = readListQuery(ctx.query);
+  const filters = readPageQuery(listJourneysQuery, ctx.query);
   const page = await listJourneys(ctx.db, filters, viewerId(ctx));
   return json({ ...page, items: page.items.map(toV1) });
 }
@@ -75,7 +67,7 @@ export async function listJourneysV1(ctx: Context): Promise<HttpResponse> {
  * Seule la forme des carnets change : un client v1 continue de fonctionner.
  */
 export async function listJourneysV2(ctx: Context): Promise<HttpResponse> {
-  const filters = readListQuery(ctx.query);
+  const filters = readPageQuery(listJourneysQuery, ctx.query);
   const page = await listJourneys(ctx.db, filters, viewerId(ctx));
   // Une seule requête pour les tags de toute la page.
   const tags = await tagsByJourney(
