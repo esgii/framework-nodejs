@@ -2,6 +2,7 @@
  * Contrat public du framework (SET-08).
  */
 import type { IncomingHttpHeaders, IncomingMessage } from "node:http";
+import type { DbHandle } from "./db/handle.ts";
 
 /** Paramètres de la query (?email=a&name=b) : l'objet URL vu en cours. */
 export type QueryParams = URLSearchParams;
@@ -56,6 +57,11 @@ export interface Context<P = Record<string, string>, B = unknown> {
   readonly route: ResolvedRoute | null;
   /** Un espace libre partagé entre les middlewares. */
   readonly state: Map<string, unknown>;
+  /**
+   * La base ouverte par le kernel (§ 2.1), sous forme de poignée opaque, à passer au Query Builder :
+   * `insert("journeys", row).run(db)`. La même pour toutes les requêtes.
+   */
+  readonly db: DbHandle;
 }
 
 /** Exécute la suite de la chaîne et rend sa réponse. */

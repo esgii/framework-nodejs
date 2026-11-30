@@ -1,10 +1,11 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createDatabase } from "../db/connection.js";
+import { toHandle } from "../db/handle.js";
 import { readBody } from "../http/body.js";
 import { buildContext, parseTarget } from "../http/context.js";
-import { runController } from "../http/controller.js";
 import { toErrorResponse } from "../http/error-handler.js";
 import { send } from "../http/send.js";
+import { validateAndRun } from "../http/validate.js";
 import { compose } from "../middleware/compose.js";
 import { cors } from "../middleware/cors.js";
 import { logger } from "../middleware/logger.js";
@@ -44,6 +45,8 @@ export function createKernel(config: FrameworkConfig): Kernel {
     // 2. Le pool ne se connecte vraiment qu'à la première requête SQL.
     // Une connexion inactive coupée par la base est notée dans les logs, sans arrêter le serveur.
     const db = createDatabase(config.database.url, console.error);
+    // Les contrôleurs ne reçoivent qu'une poignée : pas de db.query(sql) possible dans l'app (§ 2.7).
+    const handle = toHandle(db);
 
     // 3. Les routes sans version reçoivent la version par défaut, puis sont compilées une fois.
     Route.freeze(config.api.defaultVersion);
@@ -78,10 +81,11 @@ export function createKernel(config: FrameworkConfig): Kernel {
             failure = error;
         }
 
-        const ctx = buildContext(req, match?.resolved ?? null, match?.params ?? {}, false, body);
+        const ctx = buildContext(req, match?.resolved ?? null, match?.params ?? {}, false, body, handle);
         const handler = async (c: Context): Promise<HttpResponse> => {
             if (match === undefined || failure !== undefined) throw failure;
-            return runController(match.route.controller, c);
+            // Le schéma de la route (VAL-07) passe avant le contrôleur : 422 sinon, corps nettoyé sinon.
+            return validateAndRun(match.route.schemas, match.route.controller)(c);
         };
 
         const run = withErrorHandling(compose(buildChain(globals, match?.route), handler), onError);

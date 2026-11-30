@@ -1,5 +1,10 @@
 import type { IncomingMessage } from "node:http";
+import { noDatabase } from "../db/connection.ts";
+import { toHandle, type DbHandle } from "../db/handle.ts";
 import type { Context, ResolvedRoute } from "../types.ts";
+
+/** La poignée d'un contexte construit hors du kernel : toute requête échoue avec un message clair. */
+const noDb = toHandle(noDatabase);
 
 /**
  * Renvoie l'IP du client.
@@ -51,6 +56,7 @@ export function buildContext(
     params: Record<string, string> = {},
     trustProxy = false,
     body: unknown = undefined,
+    db: DbHandle = noDb,
 ): Context {
     return {
         req,
@@ -63,5 +69,6 @@ export function buildContext(
         user: null,
         route,
         state: new Map(),
+        db,
     };
 }
