@@ -6,7 +6,12 @@ import {
   Route,
   serveUploads,
 } from "@carnet/framework";
-import { listJourneysV1, listJourneysV2 } from "./journeys/controllers.js";
+import {
+  listJourneysV1,
+  listJourneysV2,
+  showJourneyV1,
+  showJourneyV2,
+} from "./journeys/controllers.js";
 
 /**
  * Toutes les routes de l'app, rangées par niveau d'accès puis par version.
@@ -36,6 +41,10 @@ Route.group({ name: "public." }, () => {
   Route.get("/uploads/{path*}", serveUploads(config.uploads)).name(
     "files.show",
   );
+  // Détail d'un carnet  : 404 s'il n'existe pas ou s'il est privé et pas à moi.
+  Route.get("/journeys/{journeyId}", showJourneyV1, {
+    middleware: [optionalAuth],
+  }).name("journeys.show");
 });
 
 /** Authentifié : un jeton valide est obligatoire. */
@@ -65,5 +74,9 @@ Route.version("v2", () => {
     Route.get("/journeys", listJourneysV2, { middleware: [optionalAuth] }).name(
       "journeys.index",
     );
+    // Détail d'un carnet avec ses étapes ET ses commentaires, en une seule requête SQL (APP-23).
+    Route.get("/journeys/{journeyId}", showJourneyV2, {
+      middleware: [optionalAuth],
+    }).name("journeys.show");
   });
 });
