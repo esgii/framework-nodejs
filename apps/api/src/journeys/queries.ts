@@ -25,6 +25,10 @@ const journeyListRow = v.object({
   title: v.string(),
   summary: v.string(),
   created_at: date,
+  updated_at: date,
+  cover_path: v.string().nullable(),
+  author_id: v.number({ int: true }),
+  author_name: v.string(),
   step_count: v.number({ int: true }),
   comment_count: v.number({ int: true }),
 });
@@ -44,15 +48,35 @@ export interface JourneyPage {
   readonly offset: number;
 }
 
-/** Chaque carnet avec son nombre d'étapes et de commentaires (une ligne par carnet). */
+/**
+ * La requête de base de la liste : chaque carnet avec son auteur, son nombre d'étapes et de commentaires.
+ * Elle lit tout ce dont la v1 et la v2 ont besoin : chaque version choisit ensuite ses champs.
+ *
+ * Deux LEFT JOIN : un carnet sans étape ni commentaire reste dans la liste (compteurs à 0).
+ * COUNT(DISTINCT) : sans lui, 3 étapes × 2 commentaires = 6 lignes, donc 6 étapes comptées.
+ * GROUP BY j.id, u.id : une ligne par carnet. PostgreSQL accepte les autres colonnes de j et de u
+ * parce que j.id et u.id sont leurs clés primaires.
+ */
 function baseQuery(): SelectQuery {
-  return from("journeys", "j")
-    .select("j.id", "j.title", "j.summary", "j.created_at")
-    .countDistinct("s.id", "step_count")
-    .countDistinct("c.id", "comment_count")
-    .leftJoin("steps", "s", "s.journey_id", "j.id")
-    .leftJoin("visible_comments", "c", "c.journey_id", "j.id")
-    .groupBy("j.id");
+  return (
+    from("journeys", "j")
+      .select(
+        "j.id",
+        "j.title",
+        "j.summary",
+        "j.created_at",
+        "j.updated_at",
+        "j.cover_path",
+      )
+      .select(["u.id", "author_id"], ["u.display_name", "author_name"])
+      .countDistinct("s.id", "step_count")
+      .countDistinct("c.id", "comment_count")
+      // INNER JOIN : un carnet a toujours un auteur (author_id NOT NULL).
+      .join("users", "u", "u.id", "j.author_id")
+      .leftJoin("steps", "s", "s.journey_id", "j.id")
+      .leftJoin("visible_comments", "c", "c.journey_id", "j.id")
+      .groupBy("j.id", "u.id")
+  );
 }
 
 /** Tout le monde voit les carnets publics ; une personne connectée voit en plus les siens. */
@@ -99,4 +123,40 @@ export async function listJourneys(
   });
 
   return { items, total: page.total, size: page.size, offset: page.offset };
+}
+
+/** Une ligne de la requête des tags. */
+const tagRow = v.object({
+  journey_id: v.number({ int: true }),
+  name: v.string(),
+});
+
+/**
+ * Les tags de plusieurs carnets en une seule requête : id du carnet → noms des tags, triés.
+ *
+ * Pourquoi pas dans la requête principale ? Joindre les tags multiplierait encore les lignes
+ * (étapes × commentaires × tags). Une 2e requête pour toute la page reste simple :
+ * WHERE journey_id IN (3, 1, 2), et jamais une requête par carnet.
+ */
+export async function tagsByJourney(
+  db: DbHandle,
+  journeyIds: readonly number[],
+): Promise<Map<number, string[]>> {
+  const tags = new Map<number, string[]>();
+  // Page vide : rien à chercher, pas de requête.
+  if (journeyIds.length === 0) return tags;
+
+  const rows = await from("journey_tags", "jt")
+    .select("jt.journey_id", "t.name")
+    .join("tags", "t", "t.id", "jt.tag_id")
+    .whereIn("jt.journey_id", journeyIds)
+    .orderBy("t.name")
+    .all(db, tagRow);
+
+  for (const row of rows) {
+    const list = tags.get(row.journey_id) ?? [];
+    list.push(row.name);
+    tags.set(row.journey_id, list);
+  }
+  return tags;
 }

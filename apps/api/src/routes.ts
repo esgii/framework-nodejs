@@ -1,6 +1,12 @@
-import { authenticate, json, requireRole, Route } from "@carnet/framework";
 import { config } from "./config.js";
-import { listJourneysV1 } from "./journeys/controllers.js";
+import {
+  authenticate,
+  json,
+  requireRole,
+  Route,
+  serveUploads,
+} from "@carnet/framework";
+import { listJourneysV1, listJourneysV2 } from "./journeys/controllers.js";
 
 /**
  * Toutes les routes de l'app, rangées par niveau d'accès puis par version.
@@ -25,6 +31,11 @@ Route.group({ name: "public." }, () => {
   Route.get("/journeys", listJourneysV1, { middleware: [optionalAuth] }).name(
     "journeys.index",
   );
+  // Les fichiers téléversés (couvertures, photos, avatars), servis en flux.
+  // Nommée pour que les réponses génèrent leurs URL avec url("public.files.show", { path }).
+  Route.get("/uploads/{path*}", serveUploads(config.uploads)).name(
+    "files.show",
+  );
 });
 
 /** Authentifié : un jeton valide est obligatoire. */
@@ -47,5 +58,12 @@ Route.group(
 // ─── v2 : la forme détaillée des carnets (§ 3.3) ──────────────────────────
 
 Route.version("v2", () => {
-  // À venir : liste détaillée des carnets (auteur, couverture, tags, dates de modification).
+  // Préfixe de nom "v2." : les noms sont uniques dans tout le registre,
+  // et "public.journeys.index" est déjà pris par la v1.
+  Route.group({ name: "v2." }, () => {
+    // Liste détaillée des carnets (APP-21) : auteur, couverture, tags, date de modification.
+    Route.get("/journeys", listJourneysV2, { middleware: [optionalAuth] }).name(
+      "journeys.index",
+    );
+  });
 });
