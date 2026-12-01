@@ -8,7 +8,6 @@ import {
     type Context,
     type HttpResponse,
 } from "@carnet/framework";
-import { db } from "../database.js";
 
 /** Ce que le profil lit dans la base. Jamais le hash du mot de passe. */
 const profileRow = v.object({
@@ -20,7 +19,7 @@ const profileRow = v.object({
 });
 
 /**
- * GET /v1/me : le compte associé au jeton (§ 3.1).
+ * GET /v1/me : le compte associé au jeton (APP-12, § 3.1).
  * L'identifiant vient du jeton (ctx.user, rempli par authenticate), jamais de la requête :
  * personne ne peut lire le profil d'un autre en changeant un paramètre.
  */
@@ -33,7 +32,7 @@ export async function me(ctx: Context): Promise<HttpResponse> {
     const user = await from("users")
         .select("id", "email", "display_name", "role", "avatar_path")
         .where("id", "=", Number(ctx.user.id))
-        .first(db(), profileRow);
+        .first(ctx.db, profileRow);
 
     // Jeton encore valide, mais le compte a été supprimé depuis.
     if (user === null) {

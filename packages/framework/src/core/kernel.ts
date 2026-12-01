@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { createDatabase, createHandle, type DatabaseHandle } from "../db/connection.js";
+import { createDatabase } from "../db/connection.js";
 import { toHandle } from "../db/handle.js";
 import { readBody } from "../http/body.js";
 import { buildContext, parseTarget } from "../http/context.js";
@@ -20,8 +20,6 @@ import { validateConfig } from "./validate-config.js";
 
 /** Ce que l'app reçoit : de quoi ajouter des middlewares, démarrer et arrêter le serveur. */
 export interface Kernel {
-    /** La base, à passer aux requêtes construites : insert(...).run(kernel.db). Pas de SQL brut. */
-    readonly db: DatabaseHandle;
     /** Ajoute un middleware global : il s'exécute pour toutes les requêtes, après ceux déjà ajoutés. */
     use(middleware: Middleware): void;
     /** Lance le serveur HTTP sur config.server.host et config.server.port. */
@@ -138,8 +136,6 @@ export function createKernel(config: FrameworkConfig): Kernel {
     }
 
     return {
-        db: createHandle(db),
-
         use(middleware) {
             globals.push(middleware);
         },

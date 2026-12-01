@@ -8,15 +8,13 @@ import {
     json,
     signToken,
     UnauthorizedError,
-    UnprocessableError,
     v,
     verifyPassword,
     type Context,
     type HttpResponse,
 } from "@carnet/framework";
 import { config } from "../config.js";
-import { db } from "../database.js";
-import { loginBody, registerBody } from "../schemas.js";
+import type { LoginBody, RegisterBody } from "../schemas.js";
 
 /** La ligne renvoyée par RETURNING : vérifiée comme toute donnée venue de la base. */
 const userRow = v.object({
@@ -27,19 +25,12 @@ const userRow = v.object({
 });
 
 /**
- * POST /v1/auth/register : crée un compte (§ 3.1).
- * - corps validé par registerBody (422 champ par champ) ;
- * - mot de passe haché avant l'enregistrement, jamais stocké ni renvoyé en clair ;
- * - email déjà pris : 409 avec un message neutre.
+ * POST /v1/auth/register : crée un compte (APP-10, § 3.1).
+ * Le corps a déjà été validé par registerBody (déclaré sur la route, VAL-07) :
+ * ici, body est propre et typé, et une clé non déclarée (author_id, role…) a disparu.
  */
-export async function register(ctx: Context): Promise<HttpResponse> {
-    const input = registerBody.parse(ctx.body);
-    if (!input.ok) {
-        throw new UnprocessableError(input.errors);
-    }
-    const { email, password, displayName } = input.value;
-
-    const passwordHash = await hashPassword(password, config.auth.bcryptCost);
+export async function register({ body, db }: Context<Record<string, string>, RegisterBody>): Promise<HttpResponse> {
+    const passwordHash = await hashPassword(body.password, config.auth.bcryptCost);
 
     let rows: Record<string, unknown>[];
     try {
@@ -47,13 +38,13 @@ export async function register(ctx: Context): Promise<HttpResponse> {
         // de la base tranche, même si deux inscriptions arrivent en même temps.
         ({ rows } = await insert("users", {
             // En minuscules : A@x.fr et a@x.fr sont le même compte.
-            email: email.toLowerCase(),
+            email: body.email.toLowerCase(),
             password_hash: passwordHash,
-            display_name: displayName,
+            display_name: body.displayName,
         })
             // Le hash n'est pas dans RETURNING : il ne peut pas repartir vers le client.
             .returning("id", "email", "display_name", "role")
-            .run(db()));
+            .run(db));
     } catch (error: unknown) {
         if (isUniqueViolation(error)) {
             // Message neutre : il ne dit pas « cet email a déjà un compte ».
@@ -91,27 +82,21 @@ const credentialsRow = v.object({
 let dummyHash: Promise<string> | undefined;
 
 /**
- * POST /v1/auth/login : email + mot de passe → jeton signé (§ 3.1).
+ * POST /v1/auth/login : email + mot de passe → jeton signé (APP-11, § 3.1).
  * Compte inconnu et mauvais mot de passe donnent exactement la même 401 :
  * sinon, on pourrait deviner quels emails ont un compte.
  */
-export async function login(ctx: Context): Promise<HttpResponse> {
-    const input = loginBody.parse(ctx.body);
-    if (!input.ok) {
-        throw new UnprocessableError(input.errors);
-    }
-    const { email, password } = input.value;
-
+export async function login({ body, db }: Context<Record<string, string>, LoginBody>): Promise<HttpResponse> {
     // En minuscules, comme à l'inscription.
     const user = await from("users")
         .select("id", "password_hash", "role")
-        .where("email", "=", email.toLowerCase())
-        .first(db(), credentialsRow);
+        .where("email", "=", body.email.toLowerCase())
+        .first(db, credentialsRow);
 
     // bcrypt tourne dans les deux cas : un compte inconnu ne répond pas plus vite.
     dummyHash ??= hashPassword("compte-inexistant", config.auth.bcryptCost);
     const hash = user?.password_hash ?? (await dummyHash);
-    const valid = await verifyPassword(password, hash);
+    const valid = await verifyPassword(body.password, hash);
 
     if (user === null || !valid) {
         throw new UnauthorizedError("Invalid credentials");
