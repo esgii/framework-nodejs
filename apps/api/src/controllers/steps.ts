@@ -2,6 +2,8 @@ import {
     BadRequestError,
     created,
     from,
+    json,
+    NotFoundError,
     insert,
     readMultipart,
     saveUpload,
@@ -14,8 +16,8 @@ import {
     type DbHandle,
     type UploadsConfig,
 } from "@carnet/framework";
-import { createStepBody } from "../schemas.js";
-import { findOwnedJourney } from "./ownership.js";
+import { createStepBody, type MoveStepBody } from "../schemas.js";
+import { findOwnedJourney, parseId } from "./ownership.js";
 
 /** Place laissée aux champs texte du formulaire, en plus de la photo (voir journeys.ts). */
 const FORM_FIELDS_BYTES = 64 * 1024;
@@ -105,3 +107,38 @@ export function createStep(uploads: UploadsConfig): Controller<{ journeyId: stri
         return created(step);
     };
 }
+
+/**
+ * APP-26 : PATCH /journeys/{journeyId}/steps/{stepId}/position, corps JSON { position } (§ 3.2).
+ * Le corps est validé par le kernel avec moveStepBody (422) avant d'arriver ici.
+ *
+ * 1. le carnet doit appartenir à l'utilisateur du jeton, sinon 404 ;
+ * 2. dans une transaction (QB-08) : sortir l'étape de la liste, la remettre à sa nouvelle
+ *    place, puis renuméroter 1, 2, 3… Les étapes entre l'ancienne et la nouvelle place
+ *    se décalent d'un cran ; les autres ne bougent pas.
+ *
+ * Une étape d'un autre carnet, ou inexistante : 404. Position trop grande : la dernière place.
+ * Pourquoi une transaction : si une mise à jour échoue au milieu, aucune position n'est gardée,
+ * donc jamais deux étapes à la même place ni de trou.
+ */
+export const moveStep: Controller<{ journeyId: string; stepId: string }, MoveStepBody> = async ({ user, db, params, body }) => {
+    if (user === null) throw new UnauthorizedError();
+    const journeyId = await findOwnedJourney(db, params.journeyId, user);
+    const stepId = parseId(params.stepId);
+
+    const position = await transaction(db, async (trx) => {
+        const ids = await orderedStepIds(trx, journeyId);
+        // L'étape doit faire partie de CE carnet : une étape d'un autre carnet est « introuvable ».
+        if (stepId === null || !ids.includes(stepId)) throw new NotFoundError("Step not found");
+        const current = new Map(ids.map((id, index) => [id, index + 1]));
+
+        // Entre 1 et la dernière place (l'étape fait déjà partie des ids).
+        const target = Math.min(body.position, ids.length);
+        const reordered = ids.filter((id) => id !== stepId);
+        reordered.splice(target - 1, 0, stepId);
+        await renumberSteps(trx, reordered, current);
+        return target;
+    });
+
+    return json({ id: stepId, journeyId, position });
+};

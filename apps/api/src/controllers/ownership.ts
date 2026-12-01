@@ -3,6 +3,12 @@ import { from, NotFoundError, v, type AuthUser, type DbHandle } from "@carnet/fr
 /** Un identifiant dans le chemin (/journeys/{journeyId}) : un entier positif, reçu en texte. */
 const id = v.number({ int: true, positive: true, coerce: true });
 
+/** L'identifiant lu dans le chemin, ou null s'il est illisible (« abc », « 0 », absent). */
+export function parseId(value: string | undefined): number | null {
+    const parsed = id.parse(value);
+    return parsed.ok ? parsed.value : null;
+}
+
 /** Une ligne de journeys réduite à ce qu'il faut pour vérifier la propriété. */
 const journeyOwner = v.object({ id: v.number(), author_id: v.number() });
 
@@ -16,10 +22,10 @@ const journeyOwner = v.object({ id: v.number(), author_id: v.number() });
  * mais aussi « 404 et non 403 » au § 2.9 ; les deux demandent de ne rien révéler.)
  */
 export async function findOwnedJourney(db: DbHandle, journeyId: string | undefined, user: AuthUser): Promise<number> {
-    const parsed = id.parse(journeyId);
-    const journey = parsed.ok
-        ? await from("journeys").select("id", "author_id").where("id", "=", parsed.value).first(db, journeyOwner)
-        : null;
+    const parsed = parseId(journeyId);
+    const journey = parsed === null
+        ? null
+        : await from("journeys").select("id", "author_id").where("id", "=", parsed).first(db, journeyOwner);
     if (journey === null || journey.author_id !== Number(user.id)) {
         throw new NotFoundError("Journey not found");
     }

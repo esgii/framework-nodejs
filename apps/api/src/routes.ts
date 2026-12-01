@@ -1,6 +1,7 @@
 import { authenticate, requireRole, Route, type FrameworkConfig } from "@carnet/framework";
+import { moveStepBody } from "./schemas.js";
 import { createJourney } from "./controllers/journeys.js";
-import { createStep } from "./controllers/steps.js";
+import { createStep, moveStep } from "./controllers/steps.js";
 import { status } from "./controllers/status.js";
 
 /**
@@ -34,6 +35,10 @@ export function registerRoutes(config: FrameworkConfig): void {
         Route.post("/journeys", createJourney(config.uploads)).name("journeys.store");
         // APP-25 : seulement sur un carnet dont on est la propriétaire (404 sinon).
         Route.post("/journeys/{journeyId}/steps", createStep(config.uploads)).name("journeys.steps.store");
+        // APP-26 : corps JSON, validé par le kernel avant le contrôleur (422 sinon).
+        Route.patch("/journeys/{journeyId}/steps/{stepId}/position", moveStep, { body: moveStepBody }).name(
+            "journeys.steps.move",
+        );
         // À venir : profil courant, modification de ses carnets, étapes, commentaires.
     });
 
