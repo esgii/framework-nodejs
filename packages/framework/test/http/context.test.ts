@@ -1,6 +1,10 @@
 import { createServer, IncomingMessage, type IncomingHttpHeaders } from "node:http";
 import { Socket } from "node:net";
 import { describe, expect, it } from "vitest";
+import { QueryError } from "../../src/db/conditions.js";
+import { noDatabase } from "../../src/db/connection.js";
+import { ping, toHandle, transaction } from "../../src/db/handle.js";
+import { from } from "../../src/db/select.js";
 import { buildContext, parseTarget } from "../../src/http/context.js";
 import type { Controller } from "../../src/types.js";
 
@@ -33,6 +37,20 @@ describe("buildContext", () => {
         const ctx = buildContext(fakeRequest("/journeys"), null, {}, false, { title: "Lisbonne" });
 
         expect(ctx.body).toEqual({ title: "Lisbonne" });
+    });
+
+    it("puts the database given by the kernel in ctx.db", () => {
+        const db = toHandle(noDatabase);
+
+        expect(buildContext(fakeRequest("/"), null, {}, false, undefined, db).db).toBe(db);
+    });
+
+    it("without a kernel, ctx.db fails with a clear message instead of a crash", async () => {
+        const { db } = buildContext(fakeRequest("/journeys"));
+
+        for (const use of [() => from("journeys").all(db, (row) => row), () => ping(db), () => transaction(db, async () => 1)]) {
+            await expect(use()).rejects.toThrow(new QueryError("No database: ctx.db is provided by the kernel"));
+        }
     });
 
     it("parses the query string", () => {

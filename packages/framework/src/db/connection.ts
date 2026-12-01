@@ -92,6 +92,21 @@ export function createDatabase(
   };
 }
 
+/**
+ * La « base » d'un contexte construit hors du kernel (tests unitaires d'un contrôleur) :
+ * toute utilisation échoue avec un message clair au lieu d'un « undefined is not a function ».
+ */
+export const noDatabase: Database = {
+  query: missing,
+  ping: missing,
+  close: missing,
+  transaction: missing,
+};
+
+async function missing(): Promise<never> {
+  throw new QueryError("No database: ctx.db is provided by the kernel");
+}
+
 /** La base vue depuis une transaction : toutes les requêtes passent par la même connexion. */
 function onClient(client: pg.PoolClient): Database {
   return {

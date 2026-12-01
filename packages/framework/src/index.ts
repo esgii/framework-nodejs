@@ -70,8 +70,12 @@ export { url } from "./router/url.js";
 export type { UrlParams } from "./router/url.js";
 export { logger } from "./middleware/logger.js";
 
-// La connexion (createDatabase) reste interne : elle accepte du SQL brut,
-// l'app ne doit jamais pouvoir s'en servir directement.
+// La connexion (createDatabase) reste interne : c'est le kernel qui l'ouvre et la ferme.
+// L'app ne reçoit qu'une poignée opaque (ctx.db), à passer au Query Builder : aucune
+// méthode query(sql), donc aucune requête brute possible (§ 2.7).
+export type { QueryResult } from "./db/connection.ts";
+export { ping, transaction } from "./db/handle.ts";
+export type { DbHandle } from "./db/handle.ts";
 export {
   defineTable,
   IdentifierError,

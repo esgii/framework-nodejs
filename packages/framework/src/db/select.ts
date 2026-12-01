@@ -13,7 +13,7 @@ import {
   type SqlQuery,
   type SqlValue,
 } from "./conditions.ts";
-import type { Database } from "./connection.ts";
+import { connectionOf, type Connection } from "./handle.ts";
 import { decodeRow, type Decoder } from "./decode.ts";
 import { quoteIdent, sortColumn, type SortMap } from "./identifiers.ts";
 
@@ -212,15 +212,15 @@ export class SelectQuery {
    * Exécute la requête et décode chaque ligne : avec un schéma du validateur,
    * `const rows: JourneyRow[] = await q.all(db, journeyRow)` est typé sans `as`.
    */
-  async all<T>(db: Database, decode: Decoder<T>): Promise<T[]> {
+  async all<T>(db: Connection, decode: Decoder<T>): Promise<T[]> {
     const { text, values } = this.toSQL();
-    const { rows } = await db.query(text, [...values]);
+    const { rows } = await connectionOf(db).query(text, [...values]);
     // Chaque ligne arrive comme unknown dans le décodeur.
     return rows.map((row: unknown, index) => decodeRow(decode, row, index));
   }
 
   /** Exécute la requête limitée à une ligne ; null s'il n'y en a aucune. */
-  async first<T>(db: Database, decode: Decoder<T>): Promise<T | null> {
+  async first<T>(db: Connection, decode: Decoder<T>): Promise<T | null> {
     const [row] = await this.limit(1).all(db, decode);
     return row ?? null;
   }
@@ -230,16 +230,17 @@ export class SelectQuery {
    * Deux requêtes : la page (avec tri, LIMIT et OFFSET) et le COUNT(*) (sans).
    */
   async paginate(
-    db: Database,
+    db: Connection,
     { size, offset }: { size: number; offset: number },
   ): Promise<Page> {
     const page = this.limit(integer(size, "size", 1))
       .offset(offset)
       .toSQL();
     const count = this.#countSQL();
+    const connection = connectionOf(db);
     const [rows, counted] = await Promise.all([
-      db.query(page.text, [...page.values]),
-      db.query(count.text, [...count.values]),
+      connection.query(page.text, [...page.values]),
+      connection.query(count.text, [...count.values]),
     ]);
     // PostgreSQL renvoie COUNT(*) sous forme de texte ("25") : on le convertit en nombre.
     return {

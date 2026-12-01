@@ -3,9 +3,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FrameworkConfig } from "../../src/core/config.js";
 import { createKernel, type Kernel } from "../../src/core/kernel.js";
 import { ConfigError } from "../../src/core/validate-config.js";
+import { ping } from "../../src/db/handle.js";
 import { json } from "../../src/http/response.js";
 import { RouteError } from "../../src/router/errors.js";
 import { Route } from "../../src/router/route.js";
+import { v } from "../../src/validation/index.js";
 import type { Middleware } from "../../src/types.js";
 
 /** Réserve un port libre auprès du système, puis le relâche pour le donner au kernel. */
@@ -217,6 +219,95 @@ describe("KRN-02 : le trajet complet d'une requête", () => {
         const response = await fetch(`${base}/v1/casse`);
 
         expect(response.status).toBe(500);
+    });
+});
+
+describe("VAL-07 dans le kernel : le schéma de la route est appliqué", () => {
+    /** POST /journeys avec un schéma ; `calls` compte les passages dans le contrôleur. */
+    function declareJourneys(): { calls: unknown[] } {
+        const calls: unknown[] = [];
+        Route.post(
+            "/journeys",
+            ({ body }) => {
+                calls.push(body);
+                return json(body);
+            },
+            { body: v.object({ title: v.string({ min: 1 }) }) },
+        );
+        return { calls };
+    }
+
+    function postJson(base: string, body: unknown): Promise<Response> {
+        return fetch(`${base}/v1/journeys`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(body),
+        });
+    }
+
+    it("répond 422 détaillée à un corps invalide, sans appeler le contrôleur", async () => {
+        quiet();
+        const { calls } = declareJourneys();
+        const { base } = await boot();
+
+        const response = await postJson(base, { title: "" });
+
+        expect(response.status).toBe(422);
+        expect(await response.json()).toMatchObject({ error: { details: [{ field: "title" }] } });
+        expect(calls).toEqual([]);
+    });
+
+    it("donne au contrôleur le corps nettoyé : une clé non déclarée disparaît", async () => {
+        quiet();
+        const { calls } = declareJourneys();
+        const { base } = await boot();
+
+        const response = await postJson(base, { title: "Rome", authorId: 99 });
+
+        expect(response.status).toBe(200);
+        expect(calls).toEqual([{ title: "Rome" }]);
+    });
+
+    it("le 422 passe quand même par les middlewares globaux (en-têtes de sécurité)", async () => {
+        quiet();
+        declareJourneys();
+        const { base } = await boot();
+
+        const response = await postJson(base, {});
+
+        expect(response.status).toBe(422);
+        expect(response.headers.get("x-frame-options")).toBe("DENY");
+    });
+});
+
+describe("ctx.db : la base ouverte par le kernel, donnée au contrôleur", () => {
+    it("le contrôleur joint la vraie base avec ctx.db", async () => {
+        quiet();
+        Route.get("/ping", async ({ db }) => {
+            await ping(db);
+            return json({ connected: true });
+        });
+        const { base } = await boot();
+
+        const response = await fetch(`${base}/v1/ping`);
+
+        expect(await response.json()).toEqual({ connected: true });
+    });
+
+    it("toutes les requêtes reçoivent la même connexion (un seul pool)", async () => {
+        quiet();
+        const seen = new Set<unknown>();
+        Route.get("/same", ({ db }) => {
+            seen.add(db);
+            return json({});
+        });
+        const { base } = await boot();
+
+        await fetch(`${base}/v1/same`);
+        await fetch(`${base}/v1/same`);
+
+        expect(seen.size).toBe(1);
+        expect(seen.has(undefined)).toBe(false);
     });
 });
 

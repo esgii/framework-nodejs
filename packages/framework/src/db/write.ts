@@ -11,7 +11,8 @@ import {
     type SqlQuery,
     type SqlValue,
 } from "./conditions.ts";
-import type { Database, QueryResult } from "./connection.ts";
+import type { QueryResult } from "./connection.ts";
+import { connectionOf, type Connection } from "./handle.ts";
 import { quoteIdent } from "./identifiers.ts";
 
 /** Une ligne à écrire : colonne -> valeur. null est permis pour vider une colonne. */
@@ -62,9 +63,9 @@ export class InsertQuery {
     }
 
     /** Exécute l'insertion ; `rows` contient les colonnes demandées par returning. */
-    run(db: Database): Promise<QueryResult> {
+    run(db: Connection): Promise<QueryResult> {
         const { text, values } = this.toSQL();
-        return db.query(text, [...values]);
+        return connectionOf(db).query(text, [...values]);
     }
 }
 
@@ -122,9 +123,9 @@ abstract class FilteredQuery<Self> {
     }
 
     /** Exécute la requête ; `rowCount` donne le nombre de lignes touchées. */
-    run(db: Database): Promise<QueryResult> {
+    run(db: Connection): Promise<QueryResult> {
         const { text, values } = this.toSQL();
-        return db.query(text, [...values]);
+        return connectionOf(db).query(text, [...values]);
     }
 
     abstract toSQL(): SqlQuery;
