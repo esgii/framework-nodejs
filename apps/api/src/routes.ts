@@ -5,6 +5,8 @@ import { createStep, moveStep } from "./controllers/steps.js";
 import { status } from "./controllers/status.js";
 import type { Metrics } from "./metrics.js";
 import { login, register } from "./controllers/auth.js";
+import { me, showAvatar } from "./controllers/users.js";
+
 /**
  * Toutes les routes de l'app, rangées par niveau d'accès puis par version.
  * Appelée par main.ts AVANT createKernel : le kernel fige le registre.
@@ -33,6 +35,8 @@ export function registerRoutes(config: FrameworkConfig, metrics: Metrics): void 
     // Comptes (§ 3.1)
     Route.post("/auth/register", register).name("auth.register");
     Route.post("/auth/login", login).name("auth.login");
+    // L'image de profil : son URL est donnée par GET /me.
+    Route.get("/users/{userId}/avatar", showAvatar).name("users.avatar");
     // À venir : liste et détail des carnets publics.
 });
 
@@ -50,6 +54,7 @@ export function registerRoutes(config: FrameworkConfig, metrics: Metrics): void 
         Route.patch("/journeys/{journeyId}/steps/{stepId}/position", moveStep, { body: moveStepBody }).name(
             "journeys.steps.move",
         );
+        Route.get("/me", me).name("me");
         // À venir : profil courant, commentaires.
     });
 
