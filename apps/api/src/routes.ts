@@ -1,6 +1,6 @@
 import { authenticate, requireRole, Route, type FrameworkConfig } from "@carnet/framework";
-import { moveStepBody } from "./schemas.js";
-import { createJourney } from "./controllers/journeys.js";
+import { moveStepBody, updateJourneyBody } from "./schemas.js";
+import { createJourney, deleteJourney, updateJourney } from "./controllers/journeys.js";
 import { createStep, moveStep } from "./controllers/steps.js";
 import { status } from "./controllers/status.js";
 
@@ -33,13 +33,16 @@ export function registerRoutes(config: FrameworkConfig): void {
         // APP-22 : en multipart (couverture), donc pas de schéma sur la route :
         // le contrôleur valide lui-même les champs du formulaire.
         Route.post("/journeys", createJourney(config.uploads)).name("journeys.store");
+        // APP-24 : seulement la propriétaire ; pour les autres, 404 comme si le carnet n'existait pas.
+        Route.patch("/journeys/{journeyId}", updateJourney, { body: updateJourneyBody }).name("journeys.update");
+        Route.delete("/journeys/{journeyId}", deleteJourney).name("journeys.destroy");
         // APP-25 : seulement sur un carnet dont on est la propriétaire (404 sinon).
         Route.post("/journeys/{journeyId}/steps", createStep(config.uploads)).name("journeys.steps.store");
         // APP-26 : corps JSON, validé par le kernel avant le contrôleur (422 sinon).
         Route.patch("/journeys/{journeyId}/steps/{stepId}/position", moveStep, { body: moveStepBody }).name(
             "journeys.steps.move",
         );
-        // À venir : profil courant, modification de ses carnets, étapes, commentaires.
+        // À venir : profil courant, commentaires.
     });
 
     /** Admin : un jeton valide ET le rôle admin (401 sans jeton, 403 avec un autre rôle). */
