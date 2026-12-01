@@ -6,15 +6,15 @@
  *   créé avec la migration de l'app puis supprimé ; les tables sont vidées avant chaque test ;
  * - les fichiers envoyés : un dossier temporaire par test, supprimé après ;
  * - les routes : le registre est vidé entre deux tests (test/setup.ts), elles sont donc
- *   redéclarées par startApp() avec registerRoutes().
+ *   redéclarées par startApp(), qui assemble l'app avec createApp() comme main.ts.
  */
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createKernel, type FrameworkConfig, type Kernel } from "@carnet/framework";
+import type { FrameworkConfig } from "@carnet/framework";
 import pg from "pg";
-import { registerRoutes } from "../../api/src/routes.js";
+import { createApp } from "../../api/src/app.js";
 import { signToken } from "../../../packages/framework/src/security/token.ts";
 
 const TEST_URL =
@@ -82,8 +82,11 @@ export interface TestApp {
     stop(): Promise<void>;
 }
 
-/** Déclare les routes de l'app et démarre un kernel sur la base de test. */
-export async function startApp(database: TestDatabase): Promise<TestApp> {
+/**
+ * Assemble l'app comme main.ts (createApp) et la démarre sur la base de test.
+ * `overrides` remplace des parties de la config, par exemple une limite de débit basse.
+ */
+export async function startApp(database: TestDatabase, overrides: Partial<FrameworkConfig> = {}): Promise<TestApp> {
     const uploadsDir = await mkdtemp(path.join(tmpdir(), "carnet-app-"));
     const config: FrameworkConfig = {
         env: "production",
@@ -95,15 +98,15 @@ export async function startApp(database: TestDatabase): Promise<TestApp> {
         securityHeaders: {},
         rateLimit: { max: 1000, windowMs: 60_000 },
         api: { defaultVersion: "v1" },
+        ...overrides,
     };
-    registerRoutes(config);
-    const kernel: Kernel = createKernel(config);
+    const { kernel, stop } = createApp(config);
     await kernel.start();
     return {
         base: `http://127.0.0.1:${config.server.port}`,
         uploadsDir,
         async stop() {
-            await kernel.stop();
+            await stop();
             await rm(uploadsDir, { recursive: true, force: true });
         },
     };

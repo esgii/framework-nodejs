@@ -3,6 +3,7 @@ import { moveStepBody, updateJourneyBody } from "./schemas.js";
 import { createJourney, deleteJourney, updateJourney } from "./controllers/journeys.js";
 import { createStep, moveStep } from "./controllers/steps.js";
 import { status } from "./controllers/status.js";
+import type { Metrics } from "./metrics.js";
 
 /**
  * Toutes les routes de l'app, rangées par niveau d'accès puis par version.
@@ -15,7 +16,7 @@ import { status } from "./controllers/status.js";
  * Les middlewares globaux (journal, en-têtes de sécurité, CORS, lecture du corps)
  * sont branchés par le kernel : rien à répéter ici.
  */
-export function registerRoutes(config: FrameworkConfig): void {
+export function registerRoutes(config: FrameworkConfig, metrics: Metrics): void {
     /** Vérifie le jeton et remplit ctx.user ; 401 sans jeton valide. */
     const auth = authenticate(config.auth.jwtSecret);
 
@@ -25,6 +26,9 @@ export function registerRoutes(config: FrameworkConfig): void {
     Route.group({ name: "public." }, () => {
         // Route d'état (APP-43) : utilisée par le HEALTHCHECK Docker et pour la démonstration (§ 3.4).
         Route.get("/status", status).name("status");
+        // Route de métriques (APP-44) : requêtes par statut, 429, temps de réponse, effet de la compression.
+        // Publique comme /status : elle ne contient que des compteurs, aucune donnée de compte.
+        Route.get("/metrics", metrics.show).name("metrics");
         // À venir : inscription, connexion, liste et détail des carnets publics.
     });
 
