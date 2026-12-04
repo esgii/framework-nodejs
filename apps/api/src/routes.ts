@@ -4,6 +4,9 @@ import { createJourney, deleteJourney, updateJourney } from "./controllers/journ
 import { createStep, moveStep } from "./controllers/steps.js";
 import { status } from "./controllers/status.js";
 import type { Metrics } from "./metrics.js";
+import { login, register } from "./controllers/auth.js";
+import { me, showAvatar } from "./controllers/users.js";
+import { loginBody, registerBody } from "./schemas.js";
 
 /**
  * Toutes les routes de l'app, rangées par niveau d'accès puis par version.
@@ -29,8 +32,16 @@ export function registerRoutes(config: FrameworkConfig, metrics: Metrics): void 
         // Route de métriques (APP-44) : requêtes par statut, 429, temps de réponse, effet de la compression.
         // Publique comme /status : elle ne contient que des compteurs, aucune donnée de compte.
         Route.get("/metrics", metrics.show).name("metrics");
-        // À venir : inscription, connexion, liste et détail des carnets publics.
-    });
+
+    // Comptes (§ 3.1)
+    // Le schéma déclaré sur la route est appliqué par le kernel (VAL-07) : 422 si le corps est invalide,
+    // sinon le contrôleur reçoit le corps nettoyé et typé.
+    Route.post("/auth/register", register, { body: registerBody }).name("auth.register");
+    Route.post("/auth/login", login, { body: loginBody }).name("auth.login");
+    // L'image de profil : son URL est donnée par GET /me.
+    Route.get("/users/{userId}/avatar", showAvatar).name("users.avatar");
+    // À venir : liste et détail des carnets publics.
+});
 
     /** Authentifié : un jeton valide est obligatoire. */
     Route.group({ middleware: [auth], name: "user." }, () => {
@@ -46,6 +57,7 @@ export function registerRoutes(config: FrameworkConfig, metrics: Metrics): void 
         Route.patch("/journeys/{journeyId}/steps/{stepId}/position", moveStep, { body: moveStepBody }).name(
             "journeys.steps.move",
         );
+        Route.get("/me", me).name("me");
         // À venir : profil courant, commentaires.
     });
 
