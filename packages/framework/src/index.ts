@@ -121,3 +121,8 @@ export {
   type RateLimitOptions,
 } from "./middleware/rate-limit.ts";
 export { compression } from "./middleware/compression.ts";
+// Erreur « contrainte UNIQUE » de PostgreSQL (email déjà pris) : l'app en fait un 409.
+export { isUniqueViolation } from "./db/connection.ts";
+// Jetons de connexion (SEC-02) : l'app signe un jeton à la connexion.
+export { signToken } from "./security/token.ts";
+export type { Role, TokenPayload } from "./security/token.ts";

@@ -136,3 +136,11 @@ function toResult(result: pg.QueryResult): QueryResult {
   // rowCount vaut null pour les commandes qui ne comptent pas de lignes (SET…).
   return { rows: result.rows, rowCount: result.rowCount ?? 0 };
 }
+
+/**
+ * Vrai si PostgreSQL a refusé l'écriture à cause d'une contrainte UNIQUE (code 23505),
+ * par exemple un email déjà pris. L'app en fait un 409 sans connaître les codes de PostgreSQL.
+ */
+export function isUniqueViolation(error: unknown): boolean {
+  return error instanceof Error && "code" in error && error.code === "23505";
+}
