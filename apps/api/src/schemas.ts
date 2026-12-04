@@ -85,11 +85,14 @@ export type ListJourneysQuery = Infer<typeof listJourneysQuery>;
 
 // ─── Étapes ───────────────────────────────────────────────────────────────
 
-/** POST /journeys/{journeyId}/steps. Le carnet vient du chemin, jamais du corps. */
+/**
+ * POST /journeys/{journeyId}/steps. Le carnet vient du chemin, jamais du corps.
+ * Envoyé en multipart (photo) : tous les champs arrivent en texte, d'où coerce sur la position.
+ */
 export const createStepBody = v.object({
     title,
     description: v.string({ trim: true, max: 5000 }).default(""),
-    position: v.number({ int: true, min: 1 }),
+    position: v.number({ int: true, min: 1, coerce: true }),
     date: day.optional(),
 });
 export type CreateStepBody = Infer<typeof createStepBody>;
