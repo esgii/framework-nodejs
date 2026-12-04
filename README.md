@@ -122,6 +122,20 @@ sed -i '' '/^PORT=4000$/d' .env        # remettre comme avant (sur Linux : sed -
 docker compose up -d --build --wait    # repasse : healthy
 ```
 
+### Arrêt propre
+
+`docker compose stop api` (et un redéploiement) envoie **SIGTERM** au conteneur. Le `CMD` du Dockerfile est sous forme de tableau (`["node", …]`) : Node est le processus principal du conteneur et reçoit le signal lui-même, sans shell intermédiaire. Le kernel arrête alors d'accepter des connexions, laisse finir les requêtes en cours, ferme la base, et le processus se termine avec le code 0. Compose laisse 20 secondes (`stop_grace_period`) avant de couper de force.
+
+```bash
+docker compose stop api
+docker compose logs --tail 3 api
+# [kernel] SIGTERM reçu : arrêt propre (requêtes en cours terminées, puis base fermée)
+# [kernel] arrêt terminé : serveur et base fermés
+docker compose ps -a api           # STATUS : Exited (0) ; Exited (137) voudrait dire « tué de force »
+```
+
+Le test « laisse finir la requête en cours avant de fermer » (`packages/framework/test/core/kernel.test.ts`) vérifie qu'une requête lancée avant SIGTERM reçoit bien sa réponse.
+
 ### Création des tables
 
 Le docker-compose monte le dossier `apps/api/migrations/` dans `/docker-entrypoint-initdb.d/` du service `db`. Postgres exécute ses fichiers `.sql` dans l'ordre alphabétique (`001_init.sql`, puis `002_...`), **une seule fois**, au premier démarrage, quand le volume `pgdata` est vide. Sur une première installation, les tables sont donc créées sans rien faire.

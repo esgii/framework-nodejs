@@ -20,11 +20,7 @@ function boot(): Kernel {
 /** Le kernel de l'app, exporté une seule fois, depuis ce fichier de démarrage (§ 2.1). */
 export const kernel = boot();
 
-// Journal, en-têtes de sécurité, CORS et lecture du corps sont déjà branchés par le kernel.
-// Les contrôleurs reçoivent la base dans ctx.db.
-// À brancher ici quand leurs tickets seront faits :
-// kernel.use(rateLimit(config.rateLimit));
-// kernel.use(compression());
+// Sur SIGTERM (docker stop) ou Ctrl+C, le kernel s'arrête proprement tout seul (KRN-03, DEP-05).
 
 await kernel.start();
 console.log(`[api] à l'écoute sur http://${config.server.host}:${config.server.port}`);
