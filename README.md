@@ -27,7 +27,7 @@ docker build -t carnet-api .
 docker run --rm --env-file .env -p 3000:3000 carnet-api
 ```
 
-Le `HEALTHCHECK` interroge `GET /v1/status` : il restera en échec tant que le serveur HTTP (kernel) et la route de statut n'existent pas. Les migrations SQL ne sont pas dans l'image : c'est le conteneur `db` qui les lit (voir « Création des tables »).
+Le `HEALTHCHECK` interroge `GET /v1/status` toutes les 10 secondes. Cette route ne répond 200 que si l'API **et** la base répondent (sinon 503). Après 10 secondes de démarrage, 3 échecs de suite rendent le conteneur `unhealthy` : le déploiement échoue (voir « Contrôle de santé au déploiement »). Les migrations SQL ne sont pas dans l'image : c'est le conteneur `db` qui les lit (voir « Création des tables »).
 
 ## Docker Compose
 
@@ -45,7 +45,7 @@ openssl rand -hex 32
 ```
 
 ```bash
-docker compose up -d --build   # construit l'image et démarre db puis api
+docker compose up -d --build --wait   # construit, démarre db puis api, attend qu'ils soient healthy
 docker compose ps              # état et healthchecks
 docker compose logs -f api
 docker compose down            # arrête, les volumes (données) sont conservés
@@ -83,7 +83,7 @@ CORS_ENABLED=false
 EOF
 chmod 600 .env
 sudo systemctl enable docker
-sudo docker compose up -d --build
+sudo docker compose up -d --build --wait
 ```
 
 Les secrets sont générés sur le serveur et n'en sortent pas. Le dossier ne doit être publié par aucun `DocumentRoot` Apache. Configurer ensuite le reverse proxy (section précédente).
@@ -93,10 +93,34 @@ Mise à jour :
 ```bash
 cd /var/www/carnet
 git pull
-sudo docker compose up -d --build
+sudo docker compose up -d --build --wait
 ```
 
 Après un redémarrage de la machine, Apache, Docker et les conteneurs (`restart: unless-stopped`) repartent seuls.
+
+### Contrôle de santé au déploiement
+
+`--wait` fait attendre `docker compose up` jusqu'à ce que chaque service soit **healthy** : `db` avec `pg_isready`, `api` avec le `HEALTHCHECK` du Dockerfile sur `GET /v1/status`.
+
+- L'API et la base répondent : la commande se termine avec le code `0`, le déploiement est réussi.
+- L'API ne répond pas (plantage au démarrage, mauvaise config, base injoignable) : le conteneur devient `unhealthy`, la commande **échoue** avec un code d'erreur. Un script ou une CI qui l'enchaîne s'arrête là.
+
+```bash
+sudo docker compose up -d --build --wait
+echo $?                          # 0 : sain ; autre chose : déploiement en échec
+sudo docker compose ps           # colonne STATUS : healthy / unhealthy
+sudo docker compose logs api     # pourquoi l'API ne répond pas
+```
+
+Démonstration d'un échec, sans toucher au code : faire écouter l'API sur un autre port que celui que le healthcheck interroge.
+
+```bash
+echo "PORT=4000" >> .env
+docker compose up -d --build --wait    # échoue au bout d'environ 40 s : api unhealthy
+echo $?                                # différent de 0
+sed -i '' '/^PORT=4000$/d' .env        # remettre comme avant (sur Linux : sed -i)
+docker compose up -d --build --wait    # repasse : healthy
+```
 
 ### Création des tables
 
@@ -109,7 +133,7 @@ Si le volume existe déjà (base créée avant ce montage), le fichier n'est pas
 ```bash
 # Base vide ou jetable : recréer les volumes (efface la base ET les fichiers envoyés)
 sudo docker compose down -v
-sudo docker compose up -d --build
+sudo docker compose up -d --build --wait
 
 # Base à conserver : exécuter le schéma une fois à la main
 sudo docker compose exec -T db psql -U postgres -d carnet -v ON_ERROR_STOP=1 < apps/api/migrations/001_init.sql

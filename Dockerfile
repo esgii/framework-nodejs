@@ -19,6 +19,8 @@ RUN npm ci --omit=dev && npm cache clean --force \
 COPY --from=build /app/dist ./dist
 USER node
 EXPOSE 3000
+# Santé (§ 2.12) : /v1/status répond 200 seulement si l'API ET la base répondent.
+# 127.0.0.1 et pas localhost : sous Alpine, localhost peut viser ::1 (IPv6), où l'API n'écoute pas.
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 \
-    CMD wget -qO- http://localhost:3000/v1/status || exit 1
+    CMD wget -qO- http://127.0.0.1:3000/v1/status || exit 1
 CMD ["node", "--enable-source-maps", "dist/main.js"]
