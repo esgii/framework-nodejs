@@ -35,7 +35,7 @@ import {
   showJourneyV1,
   showJourneyV2,
 } from "./journeys/controllers.js";
-import { createComment } from "./comments/controllers.js";
+import { createComment, listJourneyComments } from "./comments/controllers.js";
 import type { Metrics } from "./metrics.js";
 import { listUsers } from "./controllers/admin.js";
 
@@ -106,6 +106,11 @@ export function registerRoutes(
     Route.get("/journeys/{journeyId}", showJourneyV1, {
       middleware: [optionalAuth],
     }).name("journeys.show");
+    // APP-28 : les commentaires d'un carnet lisible, paginés, du plus ancien au plus récent.
+    // Même chemin que POST (groupe authentifié) : le routeur range les deux méthodes sous le même motif.
+    Route.get("/journeys/{journeyId}/comments", listJourneyComments, {
+      middleware: [optionalAuth],
+    }).name("journeys.comments.index");
     // Les fichiers téléversés (couvertures, photos), servis en flux.
   });
 

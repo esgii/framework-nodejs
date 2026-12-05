@@ -1,4 +1,4 @@
-/** A6 : commenter un carnet (APP-27). */
+/** A6 : commenter un carnet (APP-27), lister ses commentaires (APP-28). */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestDatabase, createUser, startApp, type TestApp, type TestDatabase } from "./support/app.js";
 
@@ -134,5 +134,127 @@ describe("APP-27 : commenter un carnet", () => {
 
         expect((await comment(journeyId, { content: "Coucou" })).status).toBe(401);
         expect(await storedComments(journeyId)).toEqual([]);
+    });
+});
+
+/** Ajoute des commentaires directement en base, avec des dates croissantes (le 1er est le plus ancien). */
+async function seedComments(journeyId: number, authorId: number, contents: string[]): Promise<void> {
+    for (const [index, content] of contents.entries()) {
+        await database.sql.query(
+            "INSERT INTO comments (journey_id, author_id, content, created_at) VALUES ($1, $2, $3, $4)",
+            [journeyId, authorId, content, new Date(Date.UTC(2026, 0, 1 + index))],
+        );
+    }
+}
+
+function list(journeyId: number | string, query = "", token?: string): Promise<Response> {
+    const headers: Record<string, string> = {};
+    if (token !== undefined) headers["authorization"] = `Bearer ${token}`;
+    return fetch(`${app.base}/v1/journeys/${journeyId}/comments${query}`, { headers });
+}
+
+describe("APP-28 : lister les commentaires", () => {
+    it("du plus ancien au plus récent, avec le total, sans jeton sur un carnet public", async () => {
+        const lena = await createUser(database);
+        const journeyId = await journeyOf(lena.id, "public");
+        // Insérés dans le désordre : c'est la date qui compte, pas l'ordre d'insertion.
+        await database.sql.query(
+            `INSERT INTO comments (journey_id, author_id, content, created_at)
+             VALUES ($1, $2, 'deuxième', '2026-01-02'), ($1, $2, 'premier', '2026-01-01')`,
+            [journeyId, lena.id],
+        );
+
+        const response = await list(journeyId);
+
+        expect(response.status).toBe(200);
+        const body = await response.json();
+        expect(body).toMatchObject({ total: 2, size: 20, offset: 0 });
+        expect(body.items.map((item: { content: string }) => item.content)).toEqual(["premier", "deuxième"]);
+        expect(body.items[0]).toMatchObject({ author: { id: lena.id, displayName: "Test" } });
+    });
+
+    it("pagine avec size et offset, le total reste celui de tout le carnet", async () => {
+        const lena = await createUser(database);
+        const journeyId = await journeyOf(lena.id, "public");
+        await seedComments(journeyId, lena.id, ["a", "b", "c", "d", "e"]);
+
+        const body = await (await list(journeyId, "?size=2&offset=2")).json();
+
+        expect(body).toMatchObject({ total: 5, size: 2, offset: 2 });
+        expect(body.items.map((item: { content: string }) => item.content)).toEqual(["c", "d"]);
+    });
+
+    it("ramène une taille trop grande au maximum (50) au lieu de la refuser", async () => {
+        const lena = await createUser(database);
+        const journeyId = await journeyOf(lena.id, "public");
+
+        const response = await list(journeyId, "?size=1000");
+
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({ size: 50 });
+    });
+
+    it("422 sur une pagination illisible", async () => {
+        const lena = await createUser(database);
+        const journeyId = await journeyOf(lena.id, "public");
+
+        for (const query of ["?size=0", "?size=abc", "?offset=-1"]) {
+            expect((await list(journeyId, query)).status).toBe(422);
+        }
+    });
+
+    it("n'affiche ni ne compte les commentaires supprimés", async () => {
+        const lena = await createUser(database);
+        const journeyId = await journeyOf(lena.id, "public");
+        await seedComments(journeyId, lena.id, ["gardé", "supprimé"]);
+        await database.sql.query("UPDATE comments SET deleted_at = now() WHERE content = 'supprimé'");
+
+        const body = await (await list(journeyId)).json();
+
+        expect(body.total).toBe(1);
+        expect(body.items.map((item: { content: string }) => item.content)).toEqual(["gardé"]);
+    });
+
+    it("renvoie le contenu échappé", async () => {
+        const lena = await createUser(database);
+        const journeyId = await journeyOf(lena.id, "public");
+        await seedComments(journeyId, lena.id, ["<img src=x onerror=alert(1)>"]);
+
+        const body = await (await list(journeyId)).json();
+
+        expect(body.items[0].content).toBe("&lt;img src=x onerror=alert(1)&gt;");
+    });
+
+    it("carnet privé : 200 pour sa propriétaire, 404 sans jeton ou pour une autre personne", async () => {
+        const lena = await createUser(database);
+        const other = await createUser(database, "autre@example.com");
+        const journeyId = await journeyOf(lena.id, "private");
+
+        expect((await list(journeyId, "", lena.token)).status).toBe(200);
+        expect((await list(journeyId)).status).toBe(404);
+        expect((await list(journeyId, "", other.token)).status).toBe(404);
+    });
+
+    it("404 sur un carnet inexistant ou un identifiant illisible", async () => {
+        expect((await list(999999)).status).toBe(404);
+        expect((await list("abc")).status).toBe(404);
+    });
+
+    it("401 avec un jeton invalide, même sur un carnet public", async () => {
+        const lena = await createUser(database);
+        const journeyId = await journeyOf(lena.id, "public");
+
+        expect((await list(journeyId, "", "faux-jeton")).status).toBe(401);
+    });
+
+    it("405 avec l'en-tête Allow sur une méthode non prévue : GET et POST cohabitent sur le chemin", async () => {
+        const lena = await createUser(database);
+        const journeyId = await journeyOf(lena.id, "public");
+
+        const response = await fetch(`${app.base}/v1/journeys/${journeyId}/comments`, { method: "PUT" });
+
+        expect(response.status).toBe(405);
+        expect(response.headers.get("allow")).toContain("GET");
+        expect(response.headers.get("allow")).toContain("POST");
     });
 });

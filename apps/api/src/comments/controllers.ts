@@ -1,8 +1,9 @@
-import { created, UnauthorizedError, type Context, type HttpResponse } from "@carnet/framework";
-import type { CreateCommentBody } from "../schemas.js";
+import { created, json, UnauthorizedError, type Context, type HttpResponse } from "@carnet/framework";
+import { listCommentsQuery, type CreateCommentBody } from "../schemas.js";
+import { readPageQuery } from "../pagination.js";
 import { journeyNotFound, readJourneyId, viewerId } from "../journeys/controllers.js";
 import { isReadable } from "../journeys/queries.js";
-import { insertComment } from "./queries.js";
+import { insertComment, listComments } from "./queries.js";
 import { toComment } from "./present.js";
 
 /** Les paramètres du chemin /journeys/{journeyId}/comments. */
@@ -29,4 +30,23 @@ export async function createComment(
 
   const comment = await insertComment(ctx.db, journeyId, authorId, ctx.body.content);
   return created(toComment(comment));
+}
+
+/**
+ * APP-28 : GET /journeys/{journeyId}/comments?size=20&offset=0 (§ 3.2).
+ * Sans jeton, on lit les commentaires d'un carnet public ; avec un jeton, aussi ceux de ses carnets privés.
+ *
+ * 1. le carnet doit être lisible, sinon 404 (même règle que pour commenter, APP-27) ;
+ * 2. la query est validée (422) et la taille ramenée à 50 au maximum, pas refusée (APP-42, § 3.4) ;
+ * 3. une page du plus ancien au plus récent, avec le total pour que le client affiche la pagination.
+ */
+export async function listJourneyComments(
+  ctx: Context<JourneyParams>,
+): Promise<HttpResponse> {
+  const journeyId = readJourneyId(ctx.params.journeyId);
+  if (!(await isReadable(ctx.db, journeyId, viewerId(ctx)))) throw journeyNotFound();
+
+  const page = readPageQuery(listCommentsQuery, ctx.query);
+  const result = await listComments(ctx.db, journeyId, page);
+  return json({ ...result, items: result.items.map(toComment) });
 }

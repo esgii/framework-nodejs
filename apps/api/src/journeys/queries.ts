@@ -51,7 +51,7 @@ const day = createValidator<string>((input) =>
  * Vérifie une ligne avec un schéma (QB-09). Une ligne qui ne correspond pas :
  * le code et la base ne sont pas d'accord, c'est un bug (500), jamais la faute du client.
  */
-function decode<T>(schema: Schema<T>, row: unknown): T {
+export function decode<T>(schema: Schema<T>, row: unknown): T {
   const result = schema.parse(row);
   if (!result.ok) throw new Error("Unexpected row shape from the database");
   return result.value;
