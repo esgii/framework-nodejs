@@ -126,3 +126,11 @@ export { isUniqueViolation } from "./db/connection.ts";
 // Jetons de connexion (SEC-02) : l'app signe un jeton à la connexion.
 export { signToken } from "./security/token.ts";
 export type { Role, TokenPayload } from "./security/token.ts";
+
+// WebSocket (BON-02, § 4.2) : trames écrites à la main, routes déclarées avec websocket(), rooms.
+export { websocket } from "./websocket/upgrade.ts";
+export type { WebSocketHandler } from "./websocket/upgrade.ts";
+export { WebSocketConnection } from "./websocket/connection.ts";
+export type { CloseListener, MessageListener } from "./websocket/connection.ts";
+export { createRooms } from "./websocket/rooms.ts";
+export type { RoomMember, Rooms } from "./websocket/rooms.ts";

@@ -1,10 +1,12 @@
 import {
   authenticate,
+  createRooms,
   requireRole,
   Route,
   serveUploads,
   type FrameworkConfig,
 } from "@carnet/framework";
+import { canJoinJourney, liveJourney } from "./controllers/live.js";
 import {
   loginBody,
   moveStepBody,
@@ -52,6 +54,8 @@ export function registerRoutes(
 ): void {
   /** Vérifie le jeton et remplit ctx.user ; 401 sans jeton valide. */
   const auth = authenticate(config.auth.jwtSecret);
+  /** Les rooms WebSocket (une par carnet), partagées par toutes les connexions de cette app. */
+  const rooms = createRooms();
   /** Sans jeton : ctx.user = null et la requête continue. Jeton faux : 401 quand même. */
   const optionalAuth = authenticate(config.auth.jwtSecret, { optional: true });
 
@@ -82,6 +86,16 @@ export function registerRoutes(
     Route.get("/files/{path*}", serveUploads(config.uploads)).name(
       "files.show",
     );
+
+    // BON-02 : discussion en direct et lecteurs connectés, en WebSocket (ws://…/v1/journeys/5/live?token=…).
+    // Le jeton est lu dans ?token= : un navigateur ne peut pas mettre d'en-tête Authorization
+    // sur new WebSocket(url). canJoinJourney refuse un carnet non lisible (404) avant la connexion.
+    Route.get("/journeys/{journeyId}/live", liveJourney(rooms), {
+      middleware: [
+        authenticate(config.auth.jwtSecret, { queryParam: "token" }),
+        canJoinJourney,
+      ],
+    }).name("journeys.live");
     // Liste des carnets (APP-20) : publics pour tout le monde, + mes carnets privés si je suis connecté.
     Route.get("/journeys", listJourneysV1, { middleware: [optionalAuth] }).name(
       "journeys.index",
