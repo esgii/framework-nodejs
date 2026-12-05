@@ -32,23 +32,18 @@ export const listUsers: Controller = async ({ query, db }) => {
   if (!parsed.ok) throw new UnprocessableError(parsed.errors);
 
   const size = Math.min(parsed.value.size, MAX_PAGE_SIZE);
+  // paginate() passe chaque ligne par le schéma (QB-09, § 2.11) : la page est déjà typée.
   const page = await from("users")
     .select("id", "email", "display_name", "role")
     .orderBy("id")
-    .paginate(db, { size, offset: parsed.value.offset });
+    .paginate(db, { size, offset: parsed.value.offset }, adminUserRow);
 
-  // Chaque ligne venue de la base est vérifiée avant usage (§ 2.11).
-  const items = page.items.map((row) => {
-    const user = adminUserRow.parse(row);
-    if (!user.ok)
-      throw new Error("Unexpected row returned by SELECT FROM users");
-    return {
-      id: user.value.id,
-      email: user.value.email,
-      displayName: user.value.display_name,
-      role: user.value.role,
-    };
-  });
+  const items = page.items.map((user) => ({
+    id: user.id,
+    email: user.email,
+    displayName: user.display_name,
+    role: user.role,
+  }));
 
   return json({
     items,
