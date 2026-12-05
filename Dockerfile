@@ -5,7 +5,9 @@ COPY packages/framework/package.json packages/framework/
 COPY apps/api/package.json apps/api/
 RUN npm ci
 COPY . .
-RUN npm run typecheck && npm run build
+# Pas de typecheck ici : la CI le fait sur chaque PR et main est protégée.
+# Sur le VPS (1 Go de RAM, 1 cœur), tsc sature la mémoire et gèle la machine.
+RUN npm run build
 
 FROM node:22-alpine
 WORKDIR /app

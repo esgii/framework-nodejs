@@ -17,7 +17,7 @@ API de carnets de voyage, construite sur un framework HTTP maison (`packages/fra
 
 Le `Dockerfile` a deux étapes :
 
-- **build** : installe toutes les dépendances, lance `npm run typecheck` puis `npm run build` ;
+- **build** : installe toutes les dépendances et lance `npm run build`. Les types ne sont pas vérifiés ici : la CI le fait sur chaque pull request, et `tsc` demande plus de mémoire que le serveur de production n'en a (1 Go) ;
 - **runtime** : repart d'une image `node:22-alpine` vide, installe seulement les dépendances de production (`npm ci --omit=dev`) et copie `dist/`. Aucun fichier `.ts` ni outil de développement n'est présent dans l'image finale.
 
 Le processus tourne avec l'utilisateur `node` (pas `root`). Les fichiers envoyés vont dans `/data/uploads` (`UPLOAD_DIR`), qui sera un volume. La configuration passe par les variables d'environnement, il n'y a pas de `.env` dans l'image.
