@@ -1,0 +1,20 @@
+name: Disponibilité
+
+# DEP : l'API doit répondre jusqu'à un mois après la soutenance (§ 2.12).
+# Toutes les 6 heures, on interroge /v1/status ; s'il ne répond pas, le workflow échoue
+# et GitHub prévient par email.
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  # Bouton « Run workflow » dans l'onglet Actions, pour tester à la main.
+  workflow_dispatch:
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Interroger /v1/status
+        # API_URL : variable du dépôt (Settings → Secrets and variables → Actions → Variables),
+        # par exemple https://api.carnet.example.com
+        run: curl --fail --silent --show-error --max-time 10 --retry 3 --retry-delay 20 "${{ vars.API_URL }}/v1/status"

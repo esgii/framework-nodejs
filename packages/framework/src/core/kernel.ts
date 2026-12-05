@@ -247,8 +247,10 @@ export function createKernel(config: FrameworkConfig): Kernel {
    * Une fois le serveur et la base fermés, plus rien ne tourne : le processus se termine seul.
    * Si la fermeture échoue, l'erreur remonte et Node s'arrête avec un code d'erreur.
    */
-  function onSignal(): void {
-    void stop();
+  function onSignal(signal: NodeJS.Signals): void {
+    // Visible dans `docker compose logs api` : la preuve d'un arrêt propre (DEP-05).
+        console.log(`[kernel] ${signal} reçu : arrêt propre (requêtes en cours terminées, puis base fermée)`);
+        void stop().then(() => console.log("[kernel] arrêt terminé : serveur et base fermés"));
   }
 
   return {
