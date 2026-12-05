@@ -66,6 +66,10 @@ sudo apache2ctl configtest && sudo systemctl reload apache2
 sudo certbot --apache -d <domaine>
 ```
 
+**Temps réel derrière Apache.** Le flux Server-Sent Events (`/v1/journeys/{id}/events`) passe sans réglage : l'API envoie un ping toutes les 15 secondes, sous le `ProxyTimeout 60`, et Apache ne compresse pas `text/event-stream`. Le WebSocket (`/v1/journeys/{id}/live`) a besoin de l'option `upgrade=websocket` du `ProxyPass` (Apache 2.4.47 ou plus récent). certbot recopie le site HTTP dans `carnet-le-ssl.conf` quand il crée le certificat : si ce fichier existe déjà, c'est lui qu'il faut modifier, puisque c'est lui qui sert le HTTPS.
+
+**Surveillance.** `.github/workflows/uptime.yml` interroge `GET /v1/status` toutes les 6 heures et échoue si l'API ne répond pas, ce qui déclenche un email de GitHub. Il lit l'adresse de l'API dans la variable de dépôt `API_URL` (Settings → Secrets and variables → Actions → Variables).
+
 ## Déploiement sur le serveur
 
 Prérequis : un VPS Linux avec Docker (service activé au démarrage), Apache et certbot, et un enregistrement DNS `A` du sous-domaine de l'API vers l'IP du serveur. Seuls les ports 22, 80 et 443 doivent être ouverts.
