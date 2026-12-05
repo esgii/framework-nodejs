@@ -33,6 +33,7 @@ import {
   showJourneyV2,
 } from "./journeys/controllers.js";
 import type { Metrics } from "./metrics.js";
+import { listUsers } from "./controllers/admin.js";
 
 /**
  * Toutes les routes de l'app, rangées par niveau d'accès puis par version.
@@ -131,7 +132,9 @@ export function registerRoutes(
       name: "admin.",
     },
     () => {
-      // À venir : routes réservées aux administrateurs.
+      // APP-15 : GET /v1/admin/users, nom « admin.users.index ».
+      // 401 sans jeton, 403 avec le rôle user : c'est le groupe qui protège, pas le contrôleur.
+      Route.get("/users", listUsers).name("users.index");
     },
   );
 
