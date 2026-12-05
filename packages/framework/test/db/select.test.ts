@@ -488,7 +488,7 @@ describe("paginate", () => {
       .where("visibility", "=", "public")
       .orderBy("id");
 
-    const page = await q.paginate(db, { size: 10, offset: 20 });
+    const page = await q.paginate(db, { size: 10, offset: 20 }, (row) => row);
 
     expect(page).toEqual({
       items: [{ id: 21 }, { id: 22 }],
@@ -522,7 +522,7 @@ describe("paginate", () => {
       .groupBy("j.id")
       .orderBy("j.id");
 
-    const page = await q.paginate(db, { size: 10, offset: 0 });
+    const page = await q.paginate(db, { size: 10, offset: 0 }, (row) => row);
 
     expect(page.total).toBe(3);
     expect(queries[1]).toEqual({
@@ -533,11 +533,29 @@ describe("paginate", () => {
     });
   });
 
+  it("décode chaque ligne de la page, et refuse une ligne qui ne correspond pas (QA-04)", async () => {
+    const { db } = fakeDatabase((text) =>
+      text.startsWith("SELECT COUNT")
+        ? { rows: [{ total: "2" }], rowCount: 1 }
+        : { rows: [{ id: 1 }, { id: "deux" }], rowCount: 2 },
+    );
+    const idOnly = (row: unknown): { id: number } => {
+      if (typeof row === "object" && row !== null && "id" in row && typeof row.id === "number") {
+        return { id: row.id };
+      }
+      throw new Error("bad row");
+    };
+
+    await expect(
+      from("journeys").paginate(db, { size: 10, offset: 0 }, idOnly),
+    ).rejects.toThrow("bad row");
+  });
+
   it("compte 0 si le comptage ne renvoie aucune ligne", async () => {
     const { db } = fakeDatabase(() => ({ rows: [], rowCount: 0 }));
 
     expect(
-      (await from("journeys").paginate(db, { size: 10, offset: 0 })).total,
+      (await from("journeys").paginate(db, { size: 10, offset: 0 }, (row) => row)).total,
     ).toBe(0);
   });
 
@@ -549,7 +567,7 @@ describe("paginate", () => {
     const { db } = fakeDatabase(() => ({ rows: [], rowCount: 0 }));
 
     await expect(
-      from("journeys").paginate(db, { size, offset }),
+      from("journeys").paginate(db, { size, offset }, (row) => row),
     ).rejects.toThrow(QueryError);
   });
 });

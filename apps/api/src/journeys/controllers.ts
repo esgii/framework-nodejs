@@ -16,15 +16,15 @@ import {
   listJourneys,
   stepsOf,
   tagsByJourney,
-  type CommentRow,
   type JourneyListRow,
   type JourneyRow,
   type StepRow,
 } from "./queries.js";
 import { readPageQuery } from "../pagination.js";
+import { toComment } from "../comments/present.js";
 
 /** L'id de la personne connectée, ou null. Le jeton range l'id en texte ("42"). */
-function viewerId(ctx: Pick<Context, "user">): number | null {
+export function viewerId(ctx: Pick<Context, "user">): number | null {
   return ctx.user === null ? null : Number(ctx.user.id);
 }
 
@@ -92,7 +92,7 @@ const MAX_INTEGER = 2_147_483_647;
  * L'id du chemin, en nombre. "abc", "0", "-1" ou un nombre trop grand ne peuvent désigner
  * aucun carnet : 404, comme un carnet qui n'existe pas (et pas une 500 de PostgreSQL).
  */
-function readJourneyId(raw: string): number {
+export function readJourneyId(raw: string): number {
   if (!/^[1-9][0-9]*$/.test(raw)) throw journeyNotFound();
   const id = Number(raw);
   if (id > MAX_INTEGER) throw journeyNotFound();
@@ -103,7 +103,7 @@ function readJourneyId(raw: string): number {
  * Même réponse pour un carnet qui n'existe pas et pour le carnet privé de quelqu'un d'autre (§ 2.9) :
  * sinon, on pourrait deviner quels identifiants existent.
  */
-function journeyNotFound(): NotFoundError {
+export function journeyNotFound(): NotFoundError {
   return new NotFoundError("Journey not found");
 }
 
@@ -116,16 +116,6 @@ function toStep(row: StepRow) {
     photoUrl: fileUrl(row.step_photo_path),
     position: row.step_position,
     date: row.step_date,
-  };
-}
-
-/** Un commentaire, tel que le client le reçoit : texte brut, à échapper par celui qui l'affiche. */
-function toComment(row: CommentRow) {
-  return {
-    id: row.comment_id,
-    content: row.comment_content,
-    createdAt: row.comment_created_at,
-    author: { id: row.comment_author_id, displayName: row.comment_author_name },
   };
 }
 

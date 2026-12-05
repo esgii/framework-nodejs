@@ -16,6 +16,16 @@ export {
   text,
 } from "./http/response.ts";
 
+// Server-Sent Events (BON-01) : un contrôleur répond en flux d'événements avec sse(),
+// sans écrire d'en-tête ; createEventHub() diffuse un événement à tous les abonnés d'une salle.
+export { EventStream, formatEvent, sse } from "./http/sse.ts";
+export type { EventChannel, EventStreamOpener, ServerEvent, SseOptions } from "./http/sse.ts";
+export { createEventHub } from "./realtime/hub.ts";
+export type { EventHub } from "./realtime/hub.ts";
+
+// Échapper un texte saisi par un utilisateur avant de l'afficher (commentaires, APP-27).
+export { escapeHtml } from "./http/escape.ts";
+
 // L'app ajoute ses propres formats (XML, CSV...) sans toucher au framework .
 export { registerSerializer } from "./http/serializers.ts";
 export type { SerializerFn } from "./http/serializers.ts";

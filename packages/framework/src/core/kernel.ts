@@ -4,6 +4,7 @@ import {
   type ServerResponse,
 } from "node:http";
 import type { Duplex } from "node:stream";
+import { finished } from "node:stream/promises";
 import { createDatabase } from "../db/connection.js";
 import { toHandle } from "../db/handle.js";
 import { readBody } from "../http/body.js";
@@ -11,6 +12,7 @@ import { buildContext, parseTarget } from "../http/context.js";
 import { toErrorResponse } from "../http/error-handler.js";
 import { BadRequestError } from "../http/errors.js";
 import { send } from "../http/send.js";
+import { EventStream } from "../http/sse.js";
 import { validateAndRun } from "../http/validate.js";
 import { compose } from "../middleware/compose.js";
 import { cors } from "../middleware/cors.js";
@@ -131,10 +133,25 @@ export function createKernel(config: FrameworkConfig): Kernel {
     res: ServerResponse,
   ): Promise<void> {
     try {
-      await send(res, await respond(req));
+      const response = await respond(req);
+      track(response.body);
+      await send(res, response);
     } catch (error: unknown) {
       await send(res, onError(error));
     }
+  }
+
+  /**
+   * Les flux Server-Sent Events ouverts (BON-01). Un flux SSE ne se termine jamais tout seul :
+   * sans cette liste, stop() attendrait sa fin pour toujours, et docker stop finirait par tuer le processus.
+   */
+  const eventStreams = new Set<EventStream>();
+
+  /** Garde un flux SSE dans la liste tant qu'il est ouvert. */
+  function track(body: unknown): void {
+    if (!(body instanceof EventStream)) return;
+    eventStreams.add(body);
+    body.once("close", () => eventStreams.delete(body));
   }
 
   /** Les connexions WebSocket ouvertes : fermées proprement (1001) par stop(). */
@@ -232,6 +249,11 @@ export function createKernel(config: FrameworkConfig): Kernel {
     for (const connection of connections)
       connection.close(1001, "Server shutting down");
     if (server.listening) {
+      // Les flux SSE d'abord : on les termine proprement (le client reçoit la fin de la réponse,
+      // EventSource se reconnectera plus tard), et on attend que leur dernière ligne soit partie.
+      const streams = [...eventStreams];
+      for (const stream of streams) stream.close();
+      await Promise.allSettled(streams.map((stream) => finished(stream)));
       // close() refuse les nouvelles connexions et attend la fin des requêtes en cours.
       await new Promise<void>((resolve) => {
         server.close(() => resolve());

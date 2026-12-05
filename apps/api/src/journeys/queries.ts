@@ -5,6 +5,7 @@ import {
   type Column,
   type DbHandle,
   type Infer,
+  type Page,
   type Schema,
   type SelectQuery,
   type SortMap,
@@ -101,8 +102,8 @@ const STEP_COLUMNS: readonly Column[] = [
   ["s.date", "step_date"],
 ];
 
-/** Un commentaire et son auteur. */
-const commentRow = v.object({
+/** Un commentaire et son auteur (aussi utilisé par les routes des commentaires, APP-27 et APP-28). */
+export const commentRow = v.object({
   comment_id: v.number({ int: true }),
   comment_content: v.string(),
   comment_created_at: date,
@@ -111,7 +112,7 @@ const commentRow = v.object({
 });
 export type CommentRow = Infer<typeof commentRow>;
 
-const COMMENT_COLUMNS: readonly Column[] = [
+export const COMMENT_COLUMNS: readonly Column[] = [
   ["c.id", "comment_id"],
   ["c.content", "comment_content"],
   ["c.created_at", "comment_created_at"],
@@ -184,12 +185,7 @@ function readableBy(query: SelectQuery, viewerId: number | null): SelectQuery {
 // ─── Liste (APP-20, APP-21) ───────────────────────────────────────────────
 
 /** Une page de carnets et le nombre total de carnets qui correspondent aux filtres. */
-export interface JourneyPage {
-  readonly items: JourneyListRow[];
-  readonly total: number;
-  readonly size: number;
-  readonly offset: number;
-}
+export type JourneyPage = Page<JourneyListRow>;
 
 /** Liste paginée des carnets lisibles par `viewerId`, avec filtres, recherche et tri (APP-20). */
 export async function listJourneys(
@@ -212,14 +208,12 @@ export async function listJourneys(
     .sortBy(filters.sort, SORTS, filters.direction)
     .orderBy("j.id", filters.direction);
 
-  const page = await query.paginate(db, {
-    size: filters.size,
-    offset: filters.offset,
-  });
-
-  // paginate() renvoie des lignes non vérifiées : chacune passe par le schéma (QB-09).
-  const items = page.items.map((row) => decode(journeyListRow, row));
-  return { items, total: page.total, size: page.size, offset: page.offset };
+  // paginate() passe chaque ligne par le schéma (QB-09) : la page est déjà typée.
+  return query.paginate(
+    db,
+    { size: filters.size, offset: filters.offset },
+    journeyListRow,
+  );
 }
 
 /** Une ligne de la requête des tags. */
@@ -272,6 +266,22 @@ export function findJourney(
   return readableBy(baseQuery(), viewerId)
     .where("j.id", "=", journeyId)
     .first(db, journeyListRow);
+}
+
+/**
+ * Vrai si `viewerId` peut lire ce carnet (public, ou à elle) ; faux s'il n'existe pas ou s'il est
+ * privé et à quelqu'un d'autre. Plus légère que findJourney : ni jointure ni compteur.
+ * Utilisée avant de commenter ou de lister les commentaires (APP-27, APP-28).
+ */
+export async function isReadable(
+  db: DbHandle,
+  journeyId: number,
+  viewerId: number | null,
+): Promise<boolean> {
+  const row = await readableBy(from("journeys", "j").select("j.id"), viewerId)
+    .where("j.id", "=", journeyId)
+    .first(db, v.object({ id: v.number({ int: true }) }));
+  return row !== null;
 }
 
 /** Les étapes d'un carnet, dans l'ordre de leur position (puis l'id, en cas d'égalité). */
