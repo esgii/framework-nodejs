@@ -135,15 +135,13 @@ describe("APP-13 : PUT /me/avatar envoie l'image de profil", () => {
     const body: unknown = await response.json();
 
     expect(response.status).toBe(200);
-    expect(body).toMatchObject({
-      id: lena.id,
-      avatarUrl: `/v1/users/${lena.id}/avatar`,
-    });
+    expect(body).toMatchObject({ id: lena.id });
 
     // Nom généré par le serveur, jamais celui du client.
     const files = await readdir(app.uploadsDir);
     expect(files).toHaveLength(1);
     expect(files[0]).toMatch(/^[0-9a-f-]{36}\.png$/);
+    expect(body).toMatchObject({ avatarUrl: `/v1/files/${files[0]}` });
     expect(await userRow(lena.id)).toMatchObject({ avatar_path: files[0] });
 
     // L'avatar « s'affiche ensuite » : la route renvoie les mêmes octets, avec le bon type.

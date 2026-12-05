@@ -20,6 +20,7 @@ import {
 } from "@carnet/framework";
 import type { UpdateProfileBody } from "../schemas.js";
 import { parseId } from "./ownership.js";
+import { fileUrl } from "../files.js";
 
 /** Ce que le profil lit dans la base. Jamais le hash du mot de passe. */
 const profileRow = v.object({
@@ -43,11 +44,8 @@ function toProfile(user: Infer<typeof profileRow>): Record<string, unknown> {
     email: user.email,
     displayName: user.display_name,
     role: user.role,
-    // Le chemin sur le disque reste secret : le client reçoit l'URL de la route qui sert l'image.
-    avatarUrl:
-      user.avatar_path === null
-        ? null
-        : url("public.users.avatar", { userId: user.id }),
+    // Comme les couvertures et les photos : l'URL de la route des fichiers (APP-30).
+    avatarUrl: fileUrl(user.avatar_path),
   };
 }
 

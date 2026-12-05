@@ -76,6 +76,12 @@ export function registerRoutes(
     Route.get("/users/{userId}/avatar", showAvatar(config.uploads)).name(
       "users.avatar",
     );
+    // APP-30 : toutes les images envoyées (couvertures, photos d'étapes, avatars), en flux.
+    // {path*} : fin de chemin ; serveUploads refuse de sortir du dossier (404 sur un ../).
+    // Les URL sont générées par fileUrl() avec le nom « public.files.show », jamais écrites à la main.
+    Route.get("/files/{path*}", serveUploads(config.uploads)).name(
+      "files.show",
+    );
     // Liste des carnets (APP-20) : publics pour tout le monde, + mes carnets privés si je suis connecté.
     Route.get("/journeys", listJourneysV1, { middleware: [optionalAuth] }).name(
       "journeys.index",
@@ -85,10 +91,6 @@ export function registerRoutes(
       middleware: [optionalAuth],
     }).name("journeys.show");
     // Les fichiers téléversés (couvertures, photos), servis en flux.
-    // Nommée pour que les réponses génèrent leurs URL avec url("public.files.show", { path }).
-    Route.get("/uploads/{path*}", serveUploads(config.uploads)).name(
-      "files.show",
-    );
   });
 
   /** Authentifié : un jeton valide est obligatoire. */
