@@ -1,6 +1,6 @@
-import { from, insert, update, v, type DbHandle } from "@carnet/framework";
+import { from, insert, update, v, type DbHandle, type Page } from "@carnet/framework";
 import type { ListCommentsQuery } from "../schemas.js";
-import { COMMENT_COLUMNS, commentRow, decode, type CommentRow } from "../journeys/queries.js";
+import { COMMENT_COLUMNS, commentRow, type CommentRow } from "../journeys/queries.js";
 
 /**
  * Les requêtes SQL des commentaires, écrites avec le Query Builder du framework.
@@ -41,12 +41,7 @@ export async function insertComment(
 }
 
 /** Une page de commentaires et le nombre total de commentaires visibles du carnet. */
-export interface CommentPage {
-  readonly items: CommentRow[];
-  readonly total: number;
-  readonly size: number;
-  readonly offset: number;
-}
+export type CommentPage = Page<CommentRow>;
 
 /**
  * APP-28 : les commentaires visibles d'un carnet, du plus ancien au plus récent, une page à la fois.
@@ -55,20 +50,17 @@ export interface CommentPage {
  * ni comptés dans le total. L'id départage deux commentaires écrits à la même date :
  * sans lui, l'ordre pourrait changer d'une page à l'autre et un commentaire apparaître deux fois.
  */
-export async function listComments(
+export function listComments(
   db: DbHandle,
   journeyId: number,
   page: ListCommentsQuery,
 ): Promise<CommentPage> {
-  const result = await commentQuery()
+  // paginate() passe chaque ligne par le schéma (QB-09) : la page est déjà typée.
+  return commentQuery()
     .where("c.journey_id", "=", journeyId)
     .orderBy("c.created_at", "asc")
     .orderBy("c.id", "asc")
-    .paginate(db, page);
-
-  // paginate() renvoie des lignes non vérifiées : chacune passe par le schéma (QB-09).
-  const items = result.items.map((row) => decode(commentRow, row));
-  return { items, total: result.total, size: result.size, offset: result.offset };
+    .paginate(db, page, commentRow);
 }
 
 /** Qui a le droit de supprimer un commentaire : son auteur et la propriétaire du carnet. */

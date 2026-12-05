@@ -5,6 +5,7 @@ import {
   type Column,
   type DbHandle,
   type Infer,
+  type Page,
   type Schema,
   type SelectQuery,
   type SortMap,
@@ -51,7 +52,7 @@ const day = createValidator<string>((input) =>
  * Vérifie une ligne avec un schéma (QB-09). Une ligne qui ne correspond pas :
  * le code et la base ne sont pas d'accord, c'est un bug (500), jamais la faute du client.
  */
-export function decode<T>(schema: Schema<T>, row: unknown): T {
+function decode<T>(schema: Schema<T>, row: unknown): T {
   const result = schema.parse(row);
   if (!result.ok) throw new Error("Unexpected row shape from the database");
   return result.value;
@@ -184,12 +185,7 @@ function readableBy(query: SelectQuery, viewerId: number | null): SelectQuery {
 // ─── Liste (APP-20, APP-21) ───────────────────────────────────────────────
 
 /** Une page de carnets et le nombre total de carnets qui correspondent aux filtres. */
-export interface JourneyPage {
-  readonly items: JourneyListRow[];
-  readonly total: number;
-  readonly size: number;
-  readonly offset: number;
-}
+export type JourneyPage = Page<JourneyListRow>;
 
 /** Liste paginée des carnets lisibles par `viewerId`, avec filtres, recherche et tri (APP-20). */
 export async function listJourneys(
@@ -212,14 +208,12 @@ export async function listJourneys(
     .sortBy(filters.sort, SORTS, filters.direction)
     .orderBy("j.id", filters.direction);
 
-  const page = await query.paginate(db, {
-    size: filters.size,
-    offset: filters.offset,
-  });
-
-  // paginate() renvoie des lignes non vérifiées : chacune passe par le schéma (QB-09).
-  const items = page.items.map((row) => decode(journeyListRow, row));
-  return { items, total: page.total, size: page.size, offset: page.offset };
+  // paginate() passe chaque ligne par le schéma (QB-09) : la page est déjà typée.
+  return query.paginate(
+    db,
+    { size: filters.size, offset: filters.offset },
+    journeyListRow,
+  );
 }
 
 /** Une ligne de la requête des tags. */

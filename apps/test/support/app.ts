@@ -12,10 +12,9 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { FrameworkConfig, Role } from "@carnet/framework";
 import pg from "pg";
 import { createApp } from "../../api/src/app.js";
-import { signToken } from "../../../packages/framework/src/security/token.ts";
+import { signToken, type FrameworkConfig, type Role } from "@carnet/framework";
 
 const TEST_URL =
   process.env["TEST_DATABASE_URL"] ??

@@ -1,7 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, type Database } from "../../src/db/connection.ts";
 import { quoteIdent } from "../../src/db/identifiers.ts";
-import { from } from "../../src/index.js";
+import { from, v } from "../../src/index.js";
+
+/** Une ligne de la table de test, décodée par un schéma du validateur (QA-04). */
+const idRow = v.object({ id: v.number({ int: true }) });
+const anyRow = (row: unknown): unknown => row;
 
 /** La base de test, séparée de la base de développement (voir connection.test.ts). */
 
@@ -33,9 +37,10 @@ describe("paginate sur une vraie base", () => {
     const page = await from(TABLE)
       .select("id")
       .orderBy("id")
-      .paginate(db, { size: 10, offset: 20 });
+      .paginate(db, { size: 10, offset: 20 }, idRow);
 
-    expect(page.items.map((row) => row["id"])).toEqual([21, 22, 23, 24, 25]);
+    // page.items est typé { id: number }[] : row.id, sans cast ni ["id"].
+    expect(page.items.map((row) => row.id)).toEqual([21, 22, 23, 24, 25]);
     expect(page.total).toBe(25);
     expect(page.size).toBe(10);
     expect(page.offset).toBe(20);
@@ -45,15 +50,15 @@ describe("paginate sur une vraie base", () => {
     const page = await from(TABLE)
       .select("id")
       .orderBy("id", "desc")
-      .paginate(db, { size: 10, offset: 0 });
+      .paginate(db, { size: 10, offset: 0 }, idRow);
 
     expect(page.items.length).toBe(10);
-    expect(page.items[0]?.["id"]).toBe(25);
+    expect(page.items[0]?.id).toBe(25);
     expect(page.total).toBe(25);
   });
 
   it("renvoie une page vide après la fin, avec le vrai total", async () => {
-    const page = await from(TABLE).paginate(db, { size: 10, offset: 40 });
+    const page = await from(TABLE).paginate(db, { size: 10, offset: 40 }, anyRow);
 
     expect(page.items).toEqual([]);
     expect(page.total).toBe(25);
@@ -62,7 +67,7 @@ describe("paginate sur une vraie base", () => {
   it("compte seulement les lignes qui respectent le WHERE", async () => {
     const page = await from(TABLE)
       .where("id", ">", 20)
-      .paginate(db, { size: 2, offset: 0 });
+      .paginate(db, { size: 2, offset: 0 }, anyRow);
 
     expect(page.items.length).toBe(2);
     expect(page.total).toBe(5);
@@ -73,7 +78,7 @@ describe("paginate sur une vraie base", () => {
       .select("rest")
       .count()
       .groupBy("rest")
-      .paginate(db, { size: 2, offset: 0 });
+      .paginate(db, { size: 2, offset: 0 }, anyRow);
 
     expect(page.items.length).toBe(2);
     expect(page.total).toBe(5);

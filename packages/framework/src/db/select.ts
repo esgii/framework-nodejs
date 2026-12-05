@@ -26,9 +26,9 @@ export type Direction = "asc" | "desc";
 
 const DIRECTIONS: ReadonlySet<string> = new Set(["asc", "desc"]);
 
-/** Une page de résultats, et le nombre total de lignes de la requête sans pagination. */
-export interface Page {
-  readonly items: Record<string, unknown>[];
+/** Une page de résultats décodés, et le nombre total de lignes de la requête sans pagination. */
+export interface Page<T> {
+  readonly items: T[];
   readonly total: number;
   readonly size: number;
   readonly offset: number;
@@ -241,11 +241,14 @@ export class SelectQuery {
   /**
    * Exécute la requête pour une page, et compte le total des lignes sans pagination.
    * Deux requêtes : la page (avec tri, LIMIT et OFFSET) et le COUNT(*) (sans).
+   * Comme all() et first(), chaque ligne passe par le décodeur (QA-04) :
+   * `const page: Page<JourneyRow> = await q.paginate(db, { size, offset }, journeyRow)`, sans `as`.
    */
-  async paginate(
+  async paginate<T>(
     db: Connection,
     { size, offset }: { size: number; offset: number },
-  ): Promise<Page> {
+    decode: Decoder<T>,
+  ): Promise<Page<T>> {
     const page = this.limit(integer(size, "size", 1))
       .offset(offset)
       .toSQL();
@@ -257,7 +260,8 @@ export class SelectQuery {
     ]);
     // PostgreSQL renvoie COUNT(*) sous forme de texte ("25") : on le convertit en nombre.
     return {
-      items: rows.rows,
+      // Chaque ligne arrive comme unknown dans le décodeur.
+      items: rows.rows.map((row: unknown, index) => decodeRow(decode, row, index)),
       total: Number(counted.rows[0]?.["total"] ?? 0),
       size,
       offset,
