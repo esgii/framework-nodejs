@@ -173,6 +173,19 @@ export class SelectQuery {
       ],
     });
   }
+  /**
+   * Ajoute COUNT(DISTINCT colonne) aux colonnes lues, sous le nom `alias`.
+   * Indispensable avec deux LEFT JOIN : un carnet avec 3 étapes et 2 commentaires
+   * donne 3 × 2 = 6 lignes, donc COUNT("s"."id") vaudrait 6. DISTINCT compte 3 identifiants différents.
+   */
+  countDistinct(column: string, alias: string): SelectQuery {
+    return this.#with({
+      columns: [
+        ...this.#state.columns,
+        `COUNT(DISTINCT ${quoteIdent(column)})::int AS ${quoteIdent(alias)}`,
+      ],
+    });
+  }
 
   /** Regroupe les lignes : une ligne par valeur distincte des colonnes. Plusieurs appels s'ajoutent. */
   groupBy(...columns: string[]): SelectQuery {
