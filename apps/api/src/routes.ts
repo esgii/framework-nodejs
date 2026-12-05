@@ -10,6 +10,7 @@ import {
   moveStepBody,
   registerBody,
   updateJourneyBody,
+  updateProfileBody,
 } from "./schemas.js";
 import { login, register } from "./controllers/auth.js";
 import {
@@ -19,7 +20,12 @@ import {
 } from "./controllers/journeys.js";
 import { createStep, moveStep } from "./controllers/steps.js";
 import { status } from "./controllers/status.js";
-import { me, showAvatar } from "./controllers/users.js";
+import {
+  me,
+  showAvatar,
+  updateProfile,
+  uploadAvatar,
+} from "./controllers/users.js";
 import {
   listJourneysV1,
   listJourneysV2,
@@ -66,8 +72,9 @@ export function registerRoutes(
     );
     Route.post("/auth/login", login, { body: loginBody }).name("auth.login");
     // L'image de profil : son URL est donnée par GET /me.
-    Route.get("/users/{userId}/avatar", showAvatar).name("users.avatar");
-
+    Route.get("/users/{userId}/avatar", showAvatar(config.uploads)).name(
+      "users.avatar",
+    );
     // Liste des carnets (APP-20) : publics pour tout le monde, + mes carnets privés si je suis connecté.
     Route.get("/journeys", listJourneysV1, { middleware: [optionalAuth] }).name(
       "journeys.index",
@@ -87,6 +94,12 @@ export function registerRoutes(
   Route.group({ middleware: [auth], name: "user." }, () => {
     // APP-12 : le profil de la personne connectée.
     Route.get("/me", me).name("me");
+    // APP-13 : changer le nom affiché (JSON validé par le kernel, 422 sinon).
+    Route.patch("/me", updateProfile, { body: updateProfileBody }).name(
+      "me.update",
+    );
+    // APP-13 : envoyer l'avatar, en multipart : pas de schéma sur la route, le contrôleur lit le formulaire.
+    Route.put("/me/avatar", uploadAvatar(config.uploads)).name("me.avatar");
     // APP-22 : en multipart (couverture), donc pas de schéma sur la route :
     // le contrôleur valide lui-même les champs du formulaire.
     Route.post("/journeys", createJourney(config.uploads)).name(
