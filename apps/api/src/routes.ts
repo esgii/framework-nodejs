@@ -35,7 +35,7 @@ import {
   showJourneyV1,
   showJourneyV2,
 } from "./journeys/controllers.js";
-import { createComment, listJourneyComments } from "./comments/controllers.js";
+import { createComment, deleteComment, listJourneyComments } from "./comments/controllers.js";
 import type { Metrics } from "./metrics.js";
 import { listUsers } from "./controllers/admin.js";
 
@@ -148,6 +148,10 @@ export function registerRoutes(
     Route.post("/journeys/{journeyId}/comments", createComment, {
       body: createCommentBody,
     }).name("journeys.comments.store");
+    // APP-29 : suppression logique, par l'auteur du commentaire ou la propriétaire du carnet (404 sinon).
+    Route.delete("/journeys/{journeyId}/comments/{commentId}", deleteComment).name(
+      "journeys.comments.destroy",
+    );
     // À venir : modification du profil.
   });
 

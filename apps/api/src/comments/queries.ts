@@ -1,4 +1,4 @@
-import { from, insert, type DbHandle } from "@carnet/framework";
+import { from, insert, update, v, type DbHandle } from "@carnet/framework";
 import type { ListCommentsQuery } from "../schemas.js";
 import { COMMENT_COLUMNS, commentRow, decode, type CommentRow } from "../journeys/queries.js";
 
@@ -69,4 +69,42 @@ export async function listComments(
   // paginate() renvoie des lignes non vérifiées : chacune passe par le schéma (QB-09).
   const items = result.items.map((row) => decode(commentRow, row));
   return { items, total: result.total, size: result.size, offset: result.offset };
+}
+
+/** Qui a le droit de supprimer un commentaire : son auteur et la propriétaire du carnet. */
+const commentOwners = v.object({
+  author_id: v.number({ int: true }),
+  journey_author_id: v.number({ int: true }),
+});
+
+/**
+ * APP-29 : l'auteur du commentaire et la propriétaire de son carnet, ou null si le commentaire
+ * n'existe pas, est déjà supprimé, ou appartient à un AUTRE carnet que celui du chemin
+ * (/journeys/1/comments/42 ne doit pas toucher au commentaire 42 du carnet 2).
+ */
+export function findCommentOwners(
+  db: DbHandle,
+  journeyId: number,
+  commentId: number,
+) {
+  return from("visible_comments", "c")
+    .select("c.author_id")
+    .select(["j.author_id", "journey_author_id"])
+    .join("journeys", "j", "j.id", "c.journey_id")
+    .where("c.id", "=", commentId)
+    .where("c.journey_id", "=", journeyId)
+    .first(db, commentOwners);
+}
+
+/**
+ * APP-29 : suppression LOGIQUE (§ 3.4). La ligne reste en base, rattachée à son carnet ;
+ * deleted_at rempli suffit pour qu'elle disparaisse de visible_comments, donc des listes et des compteurs.
+ * whereNull : on ne réécrit pas la date d'un commentaire déjà supprimé.
+ */
+export async function softDeleteComment(db: DbHandle, commentId: number): Promise<void> {
+  await update("comments")
+    .set({ deleted_at: new Date() })
+    .where("id", "=", commentId)
+    .whereNull("deleted_at")
+    .run(db);
 }

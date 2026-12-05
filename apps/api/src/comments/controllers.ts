@@ -1,9 +1,10 @@
-import { created, json, UnauthorizedError, type Context, type HttpResponse } from "@carnet/framework";
+import { created, json, noContent, NotFoundError, UnauthorizedError, type Context, type HttpResponse } from "@carnet/framework";
 import { listCommentsQuery, type CreateCommentBody } from "../schemas.js";
 import { readPageQuery } from "../pagination.js";
 import { journeyNotFound, readJourneyId, viewerId } from "../journeys/controllers.js";
+import { parseId } from "../controllers/ownership.js";
 import { isReadable } from "../journeys/queries.js";
-import { insertComment, listComments } from "./queries.js";
+import { findCommentOwners, insertComment, listComments, softDeleteComment } from "./queries.js";
 import { toComment } from "./present.js";
 
 /** Les paramètres du chemin /journeys/{journeyId}/comments. */
@@ -49,4 +50,39 @@ export async function listJourneyComments(
   const page = readPageQuery(listCommentsQuery, ctx.query);
   const result = await listComments(ctx.db, journeyId, page);
   return json({ ...result, items: result.items.map(toComment) });
+}
+
+/** Les paramètres du chemin /journeys/{journeyId}/comments/{commentId}. */
+type CommentParams = { journeyId: string; commentId: string };
+
+/**
+ * APP-29 : DELETE /journeys/{journeyId}/comments/{commentId} (§ 3.4).
+ *
+ * Peuvent supprimer : l'auteur du commentaire, et la propriétaire du carnet (elle modère chez elle).
+ * Pour toutes les autres personnes, 404 « Comment not found » : la même réponse que pour un commentaire
+ * inexistant, déjà supprimé, ou rangé dans un autre carnet. On ne révèle rien (§ 2.9).
+ *
+ * La suppression est logique : le commentaire reste en base, mais n'apparaît plus nulle part.
+ * 204 : succès, rien à renvoyer.
+ */
+export async function deleteComment(
+  ctx: Context<CommentParams>,
+): Promise<HttpResponse> {
+  const userId = viewerId(ctx);
+  if (userId === null) throw new UnauthorizedError();
+
+  const journeyId = readJourneyId(ctx.params.journeyId);
+  const commentId = parseId(ctx.params.commentId);
+  if (commentId === null) throw commentNotFound();
+
+  const owners = await findCommentOwners(ctx.db, journeyId, commentId);
+  const allowed = owners !== null && (owners.author_id === userId || owners.journey_author_id === userId);
+  if (!allowed) throw commentNotFound();
+
+  await softDeleteComment(ctx.db, commentId);
+  return noContent();
+}
+
+function commentNotFound(): NotFoundError {
+  return new NotFoundError("Comment not found");
 }

@@ -1,4 +1,4 @@
-/** A6 : commenter un carnet (APP-27), lister ses commentaires (APP-28). */
+/** A6 : commenter un carnet (APP-27), lister ses commentaires (APP-28), en supprimer un (APP-29). */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestDatabase, createUser, startApp, type TestApp, type TestDatabase } from "./support/app.js";
 
@@ -256,5 +256,124 @@ describe("APP-28 : lister les commentaires", () => {
         expect(response.status).toBe(405);
         expect(response.headers.get("allow")).toContain("GET");
         expect(response.headers.get("allow")).toContain("POST");
+    });
+});
+
+/** Un commentaire de `authorId` sur le carnet, et son id. */
+async function commentOf(journeyId: number, authorId: number, content = "Coucou"): Promise<number> {
+    const { rows } = await database.sql.query<{ id: number }>(
+        "INSERT INTO comments (journey_id, author_id, content) VALUES ($1, $2, $3) RETURNING id",
+        [journeyId, authorId, content],
+    );
+    return rows[0]?.id ?? 0;
+}
+
+/** La ligne du commentaire en base, supprimé ou non. */
+async function commentRow(commentId: number): Promise<{ journey_id: number; deleted_at: Date | null } | undefined> {
+    const { rows } = await database.sql.query<{ journey_id: number; deleted_at: Date | null }>(
+        "SELECT journey_id, deleted_at FROM comments WHERE id = $1",
+        [commentId],
+    );
+    return rows[0];
+}
+
+function remove(journeyId: number | string, commentId: number | string, token?: string): Promise<Response> {
+    const headers: Record<string, string> = {};
+    if (token !== undefined) headers["authorization"] = `Bearer ${token}`;
+    return fetch(`${app.base}/v1/journeys/${journeyId}/comments/${commentId}`, { method: "DELETE", headers });
+}
+
+describe("APP-29 : supprimer un commentaire (suppression logique)", () => {
+    it("204 pour l'auteur : la ligne reste en base, rattachée au carnet, mais disparaît des listes", async () => {
+        const lena = await createUser(database);
+        const reader = await createUser(database, "lectrice@example.com");
+        const journeyId = await journeyOf(lena.id, "public");
+        const commentId = await commentOf(journeyId, reader.id);
+
+        const response = await remove(journeyId, commentId, reader.token);
+
+        expect(response.status).toBe(204);
+        expect(await response.text()).toBe("");
+        const row = await commentRow(commentId);
+        expect(row?.journey_id).toBe(journeyId);
+        expect(row?.deleted_at).toBeInstanceOf(Date);
+        expect(await (await list(journeyId)).json()).toMatchObject({ total: 0, items: [] });
+    });
+
+    it("disparaît aussi du compteur et des commentaires du détail du carnet (v1 et v2)", async () => {
+        const lena = await createUser(database);
+        const journeyId = await journeyOf(lena.id, "public");
+        await commentOf(journeyId, lena.id, "gardé");
+        const commentId = await commentOf(journeyId, lena.id, "supprimé");
+
+        await remove(journeyId, commentId, lena.token);
+
+        expect(await (await fetch(`${app.base}/v1/journeys/${journeyId}`)).json()).toMatchObject({ commentCount: 1 });
+        const v2 = await (await fetch(`${app.base}/v2/journeys/${journeyId}`)).json();
+        expect(v2.comments.map((item: { content: string }) => item.content)).toEqual(["gardé"]);
+    });
+
+    it("204 pour la propriétaire du carnet, sur le commentaire de quelqu'un d'autre", async () => {
+        const lena = await createUser(database);
+        const reader = await createUser(database, "lectrice@example.com");
+        const journeyId = await journeyOf(lena.id, "public");
+        const commentId = await commentOf(journeyId, reader.id);
+
+        expect((await remove(journeyId, commentId, lena.token)).status).toBe(204);
+        expect((await commentRow(commentId))?.deleted_at).toBeInstanceOf(Date);
+    });
+
+    it("404 pour une troisième personne, et le commentaire reste visible", async () => {
+        const lena = await createUser(database);
+        const reader = await createUser(database, "lectrice@example.com");
+        const stranger = await createUser(database, "autre@example.com");
+        const journeyId = await journeyOf(lena.id, "public");
+        const commentId = await commentOf(journeyId, reader.id);
+
+        const response = await remove(journeyId, commentId, stranger.token);
+
+        expect(response.status).toBe(404);
+        expect(await response.json()).toMatchObject({ error: { code: "NOT_FOUND", message: "Comment not found" } });
+        expect((await commentRow(commentId))?.deleted_at).toBeNull();
+    });
+
+    it("404 sur un commentaire déjà supprimé : la date de suppression ne change pas", async () => {
+        const lena = await createUser(database);
+        const journeyId = await journeyOf(lena.id, "public");
+        const commentId = await commentOf(journeyId, lena.id);
+        await remove(journeyId, commentId, lena.token);
+        const first = (await commentRow(commentId))?.deleted_at;
+
+        expect((await remove(journeyId, commentId, lena.token)).status).toBe(404);
+        expect((await commentRow(commentId))?.deleted_at).toEqual(first);
+    });
+
+    it("404 si le commentaire appartient à un autre carnet que celui du chemin", async () => {
+        const lena = await createUser(database);
+        const first = await journeyOf(lena.id, "public");
+        const second = await journeyOf(lena.id, "public");
+        const commentId = await commentOf(second, lena.id);
+
+        expect((await remove(first, commentId, lena.token)).status).toBe(404);
+        expect((await commentRow(commentId))?.deleted_at).toBeNull();
+    });
+
+    it("404 sur un commentaire inexistant ou des identifiants illisibles", async () => {
+        const lena = await createUser(database);
+        const journeyId = await journeyOf(lena.id, "public");
+        const commentId = await commentOf(journeyId, lena.id);
+
+        expect((await remove(journeyId, 999999, lena.token)).status).toBe(404);
+        expect((await remove(journeyId, "abc", lena.token)).status).toBe(404);
+        expect((await remove("abc", commentId, lena.token)).status).toBe(404);
+    });
+
+    it("401 sans jeton", async () => {
+        const lena = await createUser(database);
+        const journeyId = await journeyOf(lena.id, "public");
+        const commentId = await commentOf(journeyId, lena.id);
+
+        expect((await remove(journeyId, commentId)).status).toBe(401);
+        expect((await commentRow(commentId))?.deleted_at).toBeNull();
     });
 });
