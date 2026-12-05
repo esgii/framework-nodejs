@@ -5,6 +5,7 @@ import { createKernel, type Kernel } from "../../src/core/kernel.js";
 import { ConfigError } from "../../src/core/validate-config.js";
 import { ping } from "../../src/db/handle.js";
 import { json } from "../../src/http/response.js";
+import { sse } from "../../src/http/sse.js";
 import { RouteError } from "../../src/router/errors.js";
 import { Route } from "../../src/router/route.js";
 import { v } from "../../src/validation/index.js";
@@ -409,5 +410,66 @@ describe("KRN-03 : arrêt propre sur SIGTERM et SIGINT", () => {
         expect(process.listenerCount("SIGTERM")).toBe(before + 1);
         await kernel.stop();
         expect(process.listenerCount("SIGTERM")).toBe(before);
+    });
+});
+
+describe("BON-01 : flux Server-Sent Events servis par le kernel", () => {
+    it("envoie les en-têtes et les événements au client, au fil de l'eau", async () => {
+        quiet();
+        let push: (n: number) => void = () => {};
+        Route.get("/events", () =>
+            sse((channel) => {
+                push = (n) => channel.send({ event: "tick", data: { n } });
+            }),
+        );
+        const { base } = await boot();
+
+        const controller = new AbortController();
+        const response = await fetch(`${base}/v1/events`, { signal: controller.signal });
+        expect(response.headers.get("content-type")).toBe("text/event-stream; charset=utf-8");
+        const reader = response.body?.getReader();
+        if (reader === undefined) throw new Error("pas de corps");
+        const decoder = new TextDecoder();
+        let received = decoder.decode((await reader.read()).value);
+
+        push(1);
+        while (!received.includes("data: {\"n\":1}")) {
+            received += decoder.decode((await reader.read()).value);
+        }
+
+        expect(received).toBe(': connected\n\nevent: tick\ndata: {"n":1}\n\n');
+        controller.abort();
+    });
+
+    it("quand le client ferme la connexion, le nettoyage du contrôleur est appelé", async () => {
+        quiet();
+        const cleanup = vi.fn();
+        Route.get("/events", () => sse(() => cleanup));
+        const { base } = await boot();
+
+        const controller = new AbortController();
+        const response = await fetch(`${base}/v1/events`, { signal: controller.signal });
+        await response.body?.getReader().read();
+        controller.abort();
+
+        await vi.waitFor(() => expect(cleanup).toHaveBeenCalledTimes(1));
+    });
+
+    it("stop() ferme les flux encore ouverts au lieu de les attendre pour toujours", async () => {
+        quiet();
+        const cleanup = vi.fn();
+        Route.get("/events", () => sse(() => cleanup));
+        const { kernel, base } = await boot();
+        const response = await fetch(`${base}/v1/events`);
+        const reader = response.body?.getReader();
+        if (reader === undefined) throw new Error("pas de corps");
+        await reader.read();
+
+        await kernel.stop();
+
+        // Le client reçoit la fin de la réponse (done), pas une connexion coupée.
+        let done = false;
+        while (!done) done = (await reader.read()).done;
+        expect(cleanup).toHaveBeenCalledTimes(1);
     });
 });
