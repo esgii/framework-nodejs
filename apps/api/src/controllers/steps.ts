@@ -18,6 +18,7 @@ import {
 } from "@carnet/framework";
 import { createStepBody, type MoveStepBody } from "../schemas.js";
 import { findOwnedJourney, parseId } from "./ownership.js";
+import { journeyRoom, type Activity } from "../activity.js";
 import { fileUrl } from "../files.js";
 
 /** Place laissée aux champs texte du formulaire, en plus de la photo (voir journeys.ts). */
@@ -72,6 +73,7 @@ export async function renumberSteps(
  */
 export function createStep(
   uploads: UploadsConfig,
+  activity: Activity,
 ): Controller<{ journeyId: string }> {
   return async ({ req, user, db, params }) => {
     if (user === null) throw new UnauthorizedError();
@@ -128,6 +130,11 @@ export function createStep(
       };
     });
 
+    // BON-01 : les lecteurs du carnet voient la nouvelle étape en direct, une fois la transaction validée.
+    activity.publish(journeyRoom(journeyId), {
+      event: "step.created",
+      data: step,
+    });
     return created(step);
   };
 }

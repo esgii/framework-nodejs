@@ -1,4 +1,5 @@
 import { compression, createKernel, createRateLimit, type FrameworkConfig, type Kernel, type Middleware } from "@carnet/framework";
+import { createActivity } from "./activity.js";
 import { createMetrics } from "./metrics.js";
 import { registerRoutes } from "./routes.js";
 
@@ -26,8 +27,10 @@ export interface App {
  */
 export function createApp(config: FrameworkConfig): App {
     const metrics = createMetrics();
+    // Le fil d'activité des carnets (BON-01) : partagé par les routes qui écrivent et celle qui diffuse.
+    const activity = createActivity();
     // Les routes sont déclarées AVANT createKernel : le kernel fige le registre de routes.
-    registerRoutes(config, metrics);
+    registerRoutes(config, metrics, activity);
     const kernel = createKernel(config);
 
     const rateLimit = createRateLimit(config.rateLimit);

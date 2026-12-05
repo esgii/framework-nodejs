@@ -35,7 +35,8 @@ import {
   showJourneyV1,
   showJourneyV2,
 } from "./journeys/controllers.js";
-import { createComment, deleteComment, listJourneyComments } from "./comments/controllers.js";
+import { createComment, deleteComment, listJourneyComments, streamJourneyActivity } from "./comments/controllers.js";
+import type { Activity } from "./activity.js";
 import type { Metrics } from "./metrics.js";
 import { listUsers } from "./controllers/admin.js";
 
@@ -53,6 +54,7 @@ import { listUsers } from "./controllers/admin.js";
 export function registerRoutes(
   config: FrameworkConfig,
   metrics: Metrics,
+  activity: Activity,
 ): void {
   /** Vérifie le jeton et remplit ctx.user ; 401 sans jeton valide. */
   const auth = authenticate(config.auth.jwtSecret);
@@ -111,6 +113,10 @@ export function registerRoutes(
     Route.get("/journeys/{journeyId}/comments", listJourneyComments, {
       middleware: [optionalAuth],
     }).name("journeys.comments.index");
+    // BON-01 : le fil d'activité d'un carnet lisible, en Server-Sent Events.
+    Route.get("/journeys/{journeyId}/events", streamJourneyActivity(activity), {
+      middleware: [optionalAuth],
+    }).name("journeys.events");
     // Les fichiers téléversés (couvertures, photos), servis en flux.
   });
 
@@ -137,7 +143,7 @@ export function registerRoutes(
       "journeys.destroy",
     );
     // APP-25 : seulement sur un carnet dont on est la propriétaire (404 sinon).
-    Route.post("/journeys/{journeyId}/steps", createStep(config.uploads)).name(
+    Route.post("/journeys/{journeyId}/steps", createStep(config.uploads, activity)).name(
       "journeys.steps.store",
     );
     // APP-26 : corps JSON, validé par le kernel avant le contrôleur (422 sinon).
@@ -145,11 +151,11 @@ export function registerRoutes(
       body: moveStepBody,
     }).name("journeys.steps.move");
     // APP-27 : commenter un carnet lisible (public, ou le sien) ; l'auteur vient du jeton.
-    Route.post("/journeys/{journeyId}/comments", createComment, {
+    Route.post("/journeys/{journeyId}/comments", createComment(activity), {
       body: createCommentBody,
     }).name("journeys.comments.store");
     // APP-29 : suppression logique, par l'auteur du commentaire ou la propriétaire du carnet (404 sinon).
-    Route.delete("/journeys/{journeyId}/comments/{commentId}", deleteComment).name(
+    Route.delete("/journeys/{journeyId}/comments/{commentId}", deleteComment(activity)).name(
       "journeys.comments.destroy",
     );
     // À venir : modification du profil.

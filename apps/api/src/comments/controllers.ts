@@ -1,4 +1,14 @@
-import { created, json, noContent, NotFoundError, UnauthorizedError, type Context, type HttpResponse } from "@carnet/framework";
+import {
+  created,
+  json,
+  noContent,
+  NotFoundError,
+  sse,
+  UnauthorizedError,
+  type Context,
+  type HttpResponse,
+} from "@carnet/framework";
+import { journeyRoom, type Activity } from "../activity.js";
 import { listCommentsQuery, type CreateCommentBody } from "../schemas.js";
 import { readPageQuery } from "../pagination.js";
 import { journeyNotFound, readJourneyId, viewerId } from "../journeys/controllers.js";
@@ -19,18 +29,20 @@ type JourneyParams = { journeyId: string };
  *    réponse que pour un carnet qui n'existe pas (on ne révèle pas qu'un carnet privé existe) ;
  * 3. on enregistre le texte brut, et on le renvoie échappé (toComment), avec un 201.
  */
-export async function createComment(
-  ctx: Context<JourneyParams, CreateCommentBody>,
-): Promise<HttpResponse> {
-  const authorId = viewerId(ctx);
-  // La route est dans le groupe authentifié : ce cas n'arrive que si on la déplace par erreur.
-  if (authorId === null) throw new UnauthorizedError();
+export function createComment(activity: Activity) {
+  return async (ctx: Context<JourneyParams, CreateCommentBody>): Promise<HttpResponse> => {
+    const authorId = viewerId(ctx);
+    // La route est dans le groupe authentifié : ce cas n'arrive que si on la déplace par erreur.
+    if (authorId === null) throw new UnauthorizedError();
 
-  const journeyId = readJourneyId(ctx.params.journeyId);
-  if (!(await isReadable(ctx.db, journeyId, authorId))) throw journeyNotFound();
+    const journeyId = readJourneyId(ctx.params.journeyId);
+    if (!(await isReadable(ctx.db, journeyId, authorId))) throw journeyNotFound();
 
-  const comment = await insertComment(ctx.db, journeyId, authorId, ctx.body.content);
-  return created(toComment(comment));
+    const comment = toComment(await insertComment(ctx.db, journeyId, authorId, ctx.body.content));
+    // BON-01 : le même objet que la réponse, déjà échappé, part aux lecteurs connectés.
+    activity.publish(journeyRoom(journeyId), { event: "comment.created", data: comment });
+    return created(comment);
+  };
 }
 
 /**
@@ -65,24 +77,49 @@ type CommentParams = { journeyId: string; commentId: string };
  * La suppression est logique : le commentaire reste en base, mais n'apparaît plus nulle part.
  * 204 : succès, rien à renvoyer.
  */
-export async function deleteComment(
-  ctx: Context<CommentParams>,
-): Promise<HttpResponse> {
-  const userId = viewerId(ctx);
-  if (userId === null) throw new UnauthorizedError();
+export function deleteComment(activity: Activity) {
+  return async (ctx: Context<CommentParams>): Promise<HttpResponse> => {
+    const userId = viewerId(ctx);
+    if (userId === null) throw new UnauthorizedError();
 
-  const journeyId = readJourneyId(ctx.params.journeyId);
-  const commentId = parseId(ctx.params.commentId);
-  if (commentId === null) throw commentNotFound();
+    const journeyId = readJourneyId(ctx.params.journeyId);
+    const commentId = parseId(ctx.params.commentId);
+    if (commentId === null) throw commentNotFound();
 
-  const owners = await findCommentOwners(ctx.db, journeyId, commentId);
-  const allowed = owners !== null && (owners.author_id === userId || owners.journey_author_id === userId);
-  if (!allowed) throw commentNotFound();
+    const owners = await findCommentOwners(ctx.db, journeyId, commentId);
+    const allowed = owners !== null && (owners.author_id === userId || owners.journey_author_id === userId);
+    if (!allowed) throw commentNotFound();
 
-  await softDeleteComment(ctx.db, commentId);
-  return noContent();
+    await softDeleteComment(ctx.db, commentId);
+    // BON-01 : les lecteurs connectés retirent le commentaire de leur page.
+    activity.publish(journeyRoom(journeyId), { event: "comment.deleted", data: { id: commentId } });
+    return noContent();
+  };
 }
 
 function commentNotFound(): NotFoundError {
   return new NotFoundError("Comment not found");
+}
+
+/**
+ * BON-01 : GET /journeys/{journeyId}/events, le fil d'activité d'un carnet en direct (§ 4.1).
+ * Côté navigateur : `new EventSource("/v1/journeys/7/events")`, puis
+ * `addEventListener("comment.created", …)`, `"comment.deleted"` et `"step.created"`.
+ *
+ * 1. mêmes droits que pour lire le carnet : public, ou le sien ; sinon 404 avant d'ouvrir le flux ;
+ * 2. sse() ouvre le flux (le framework écrit les en-têtes) et abonne ce lecteur à la salle du carnet ;
+ * 3. la fonction renvoyée le désabonne quand il ferme l'onglet : plus rien ne lui est envoyé.
+ *
+ * Les droits sont vérifiés à l'ouverture : un carnet passé en privé ensuite continue d'être diffusé
+ * à ceux qui étaient déjà connectés, jusqu'à leur prochaine reconnexion.
+ */
+export function streamJourneyActivity(activity: Activity) {
+  return async (ctx: Context<JourneyParams>): Promise<HttpResponse> => {
+    const journeyId = readJourneyId(ctx.params.journeyId);
+    if (!(await isReadable(ctx.db, journeyId, viewerId(ctx)))) throw journeyNotFound();
+
+    return sse((channel) =>
+      activity.subscribe(journeyRoom(journeyId), (event) => channel.send(event)),
+    );
+  };
 }
