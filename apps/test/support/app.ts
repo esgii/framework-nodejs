@@ -8,7 +8,7 @@
  * - les routes : le registre est vidé entre deux tests (test/setup.ts), elles sont donc
  *   redéclarées par startApp(), qui assemble l'app avec createApp() comme main.ts.
  */
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -20,7 +20,7 @@ import { signToken } from "../../../packages/framework/src/security/token.ts";
 const TEST_URL =
   process.env["TEST_DATABASE_URL"] ??
   "postgres://postgres:test@localhost:5432/test";
-const MIGRATION = new URL("../../api/migrations/001_init.sql", import.meta.url);
+const MIGRATIONS = new URL("../../api/migrations/", import.meta.url);
 const JWT_SECRET = "x".repeat(32);
 
 /** Une base de test : un schéma à part, et un client pour préparer ou vérifier les données. */
@@ -47,7 +47,13 @@ export async function createTestDatabase(): Promise<TestDatabase> {
 
   const sql = new pg.Client({ connectionString: url });
   await sql.connect();
-  await sql.query(await readFile(MIGRATION, "utf8"));
+  // Toutes les migrations, dans l'ordre des noms (001_, 002_…), comme Postgres au premier démarrage.
+  const files = (await readdir(MIGRATIONS))
+    .filter((file) => file.endsWith(".sql"))
+    .sort();
+  for (const file of files) {
+    await sql.query(await readFile(new URL(file, MIGRATIONS), "utf8"));
+  }
 
   return {
     url,

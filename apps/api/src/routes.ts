@@ -8,6 +8,7 @@ import {
 } from "@carnet/framework";
 import { canJoinJourney, liveJourney } from "./controllers/live.js";
 import {
+  createCommentBody,
   loginBody,
   moveStepBody,
   registerBody,
@@ -34,6 +35,7 @@ import {
   showJourneyV1,
   showJourneyV2,
 } from "./journeys/controllers.js";
+import { createComment } from "./comments/controllers.js";
 import type { Metrics } from "./metrics.js";
 import { listUsers } from "./controllers/admin.js";
 
@@ -137,7 +139,11 @@ export function registerRoutes(
     Route.patch("/journeys/{journeyId}/steps/{stepId}/position", moveStep, {
       body: moveStepBody,
     }).name("journeys.steps.move");
-    // À venir : modification du profil, commentaires.
+    // APP-27 : commenter un carnet lisible (public, ou le sien) ; l'auteur vient du jeton.
+    Route.post("/journeys/{journeyId}/comments", createComment, {
+      body: createCommentBody,
+    }).name("journeys.comments.store");
+    // À venir : modification du profil.
   });
 
   /** Admin : un jeton valide ET le rôle admin (401 sans jeton, 403 avec un autre rôle). */

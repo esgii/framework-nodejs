@@ -101,8 +101,8 @@ const STEP_COLUMNS: readonly Column[] = [
   ["s.date", "step_date"],
 ];
 
-/** Un commentaire et son auteur. */
-const commentRow = v.object({
+/** Un commentaire et son auteur (aussi utilisé par les routes des commentaires, APP-27 et APP-28). */
+export const commentRow = v.object({
   comment_id: v.number({ int: true }),
   comment_content: v.string(),
   comment_created_at: date,
@@ -111,7 +111,7 @@ const commentRow = v.object({
 });
 export type CommentRow = Infer<typeof commentRow>;
 
-const COMMENT_COLUMNS: readonly Column[] = [
+export const COMMENT_COLUMNS: readonly Column[] = [
   ["c.id", "comment_id"],
   ["c.content", "comment_content"],
   ["c.created_at", "comment_created_at"],
@@ -272,6 +272,22 @@ export function findJourney(
   return readableBy(baseQuery(), viewerId)
     .where("j.id", "=", journeyId)
     .first(db, journeyListRow);
+}
+
+/**
+ * Vrai si `viewerId` peut lire ce carnet (public, ou à elle) ; faux s'il n'existe pas ou s'il est
+ * privé et à quelqu'un d'autre. Plus légère que findJourney : ni jointure ni compteur.
+ * Utilisée avant de commenter ou de lister les commentaires (APP-27, APP-28).
+ */
+export async function isReadable(
+  db: DbHandle,
+  journeyId: number,
+  viewerId: number | null,
+): Promise<boolean> {
+  const row = await readableBy(from("journeys", "j").select("j.id"), viewerId)
+    .where("j.id", "=", journeyId)
+    .first(db, v.object({ id: v.number({ int: true }) }));
+  return row !== null;
 }
 
 /** Les étapes d'un carnet, dans l'ordre de leur position (puis l'id, en cas d'égalité). */
