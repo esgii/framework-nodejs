@@ -125,7 +125,7 @@ export type { AuthOptions } from "./middleware/auth.ts";
 export { requireRole } from "./middleware/role.ts";
 // Le kernel : valide la config, ouvre la base, prépare les routes, lance le serveur (§ 2.1).
 export { createKernel } from "./core/kernel.js";
-export type { Kernel } from "./core/kernel.js";
+export type { Kernel, KernelStatus } from "./core/kernel.js";
 export {
   createRateLimit,
   type RateLimitOptions,
@@ -144,3 +144,7 @@ export { WebSocketConnection } from "./websocket/connection.ts";
 export type { CloseListener, MessageListener } from "./websocket/connection.ts";
 export { createRooms } from "./websocket/rooms.ts";
 export type { RoomMember, Rooms } from "./websocket/rooms.ts";
+
+// Interface en ligne de commande (BON-04, § 4.4) : piloter le serveur depuis un terminal (node:readline).
+export { createCli, describeStatus, parseCommand, parsePort } from "./cli/cli.js";
+export type { Cli, CliOptions, Command } from "./cli/cli.js";

@@ -8,6 +8,7 @@
   ],
   "scripts": {
     "dev": "tsx watch --clear-screen=false --env-file=.env apps/api/src/main.ts",
+    "cli": "tsx --env-file=.env apps/api/src/main.ts --cli",
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run --coverage",
     "build": "rolldown -c",
