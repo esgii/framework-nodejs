@@ -1,0 +1,235 @@
+# Requêtes de démonstration (DOC-03), dans l'ordre du plan de soutenance.
+#
+# À ouvrir dans VS Code avec l'extension « REST Client » (humao.rest-client) :
+# un lien « Send Request » apparaît au-dessus de chaque requête, la réponse s'ouvre à droite.
+#
+# Avant : lancer demo/seed.sh (données de démo), reporter les ids qu'il affiche ci-dessous,
+# et créer demo/.env (non versionné) avec la ligne : DEMO_PASSWORD=<le mot de passe des comptes de démo>
+#
+# Les jetons sont récupérés par les requêtes « login » (section 0) : les lancer en premier.
+# La limite de débit est de 100 requêtes par minute : la démo en est très loin.
+
+@host = https://carnet.lenapignolet.fr
+@password = {{$dotenv DEMO_PASSWORD}}
+
+# Ids affichés par demo/seed.sh
+@lisbonne = 2
+@secret = 3
+@bruxelles = 5
+@stepBelem = 3
+@commentToDelete = 4
+
+@alice = {{loginAlice.response.body.token}}
+@bob = {{loginBob.response.body.token}}
+@chloe = {{loginChloe.response.body.token}}
+
+
+### ─── 0. Préparation : les trois jetons ─────────────────────────────────────
+
+# @name loginAlice
+POST {{host}}/v1/auth/login
+Content-Type: application/json
+
+{ "email": "alice@carnet.demo", "password": "{{password}}" }
+
+###
+# @name loginBob
+POST {{host}}/v1/auth/login
+Content-Type: application/json
+
+{ "email": "bob@carnet.demo", "password": "{{password}}" }
+
+###
+# @name loginChloe
+POST {{host}}/v1/auth/login
+Content-Type: application/json
+
+{ "email": "chloe@carnet.demo", "password": "{{password}}" }
+
+
+### ─── 2:00 Routage et versions ──────────────────────────────────────────────
+
+# 404 : aucune route ne correspond. Même format d'erreur que partout ailleurs.
+GET {{host}}/v1/cette-route-n-existe-pas
+
+###
+# 405 : le chemin existe, mais pas pour DELETE. L'en-tête Allow liste les méthodes possibles.
+DELETE {{host}}/v1/status
+
+###
+# Route sans version dans le code : elle reçoit v1 au démarrage (config.api.defaultVersion).
+GET {{host}}/v1/journeys
+
+
+### ─── 3:30 Middlewares ──────────────────────────────────────────────────────
+
+# Compression : réponse de plus de 1 Ko, négociée par Accept-Encoding. Regarder content-encoding.
+GET {{host}}/v2/journeys/{{lisbonne}}
+Accept-Encoding: gzip
+
+###
+# En-têtes de sécurité, posés par le kernel sur toutes les réponses (nosniff, DENY, CSP, HSTS…).
+GET {{host}}/v1/status
+
+# La 429 se montre au terminal (voir la fin du fichier), tout à la fin : elle bloque pendant une minute.
+
+
+### ─── 5:00 Contrôleurs et validation ────────────────────────────────────────
+
+# 422 détaillée : le schéma de la route refuse le corps avant le contrôleur.
+POST {{host}}/v1/auth/register
+Content-Type: application/json
+
+{ "email": "pas-un-email", "password": "court", "displayName": "" }
+
+###
+# Clé inconnue retirée : "role" n'est pas dans le schéma de PATCH /me, il est ignoré.
+PATCH {{host}}/v1/me
+Authorization: Bearer {{alice}}
+Content-Type: application/json
+
+{ "displayName": "Alice", "role": "admin" }
+
+
+### ─── 7:00 Sécurité ─────────────────────────────────────────────────────────
+
+# 401 : sans jeton.
+GET {{host}}/v1/me
+
+###
+# 200 : avec le jeton d'Alice.
+GET {{host}}/v1/me
+Authorization: Bearer {{alice}}
+
+###
+# 403 : Bob est connecté, mais son rôle ne suffit pas.
+GET {{host}}/v1/admin/users
+Authorization: Bearer {{bob}}
+
+###
+# 200 : Chloé a le rôle admin.
+GET {{host}}/v1/admin/users
+Authorization: Bearer {{chloe}}
+
+
+### ─── 10:15 Métier : comptes ────────────────────────────────────────────────
+
+# Inscription : changer l'email à chaque essai (sinon 409, message volontairement neutre).
+POST {{host}}/v1/auth/register
+Content-Type: application/json
+
+{ "email": "prof-{{$timestamp}}@exemple.fr", "password": "un-mot-de-passe", "displayName": "Visiteur" }
+
+###
+# Connexion ratée, mauvais mot de passe…
+POST {{host}}/v1/auth/login
+Content-Type: application/json
+
+{ "email": "alice@carnet.demo", "password": "mauvais-mot-de-passe" }
+
+###
+# …et compte inexistant : exactement la même réponse (pas d'énumération des comptes).
+POST {{host}}/v1/auth/login
+Content-Type: application/json
+
+{ "email": "personne@exemple.fr", "password": "mauvais-mot-de-passe" }
+
+
+### ─── 11:30 Métier : carnets ────────────────────────────────────────────────
+
+# Créer un carnet avec une couverture (multipart). Le fichier est rangé sous un nom généré.
+POST {{host}}/v1/journeys
+Authorization: Bearer {{alice}}
+Content-Type: multipart/form-data; boundary=CarnetDemo
+
+--CarnetDemo
+Content-Disposition: form-data; name="title"
+
+Créé en direct pendant la soutenance
+--CarnetDemo
+Content-Disposition: form-data; name="visibility"
+
+public
+--CarnetDemo
+Content-Disposition: form-data; name="cover"; filename="cover.png"
+Content-Type: image/png
+
+< ./cover.png
+--CarnetDemo--
+
+###
+# Déplacer une étape : Belém passe de la 3e à la 1re place, les autres se décalent.
+PATCH {{host}}/v1/journeys/{{lisbonne}}/steps/{{stepBelem}}/position
+Authorization: Bearer {{alice}}
+Content-Type: application/json
+
+{ "position": 1 }
+
+###
+# Le carnet privé d'Alice, demandé par Bob : 404, comme s'il n'existait pas.
+GET {{host}}/v1/journeys/{{secret}}
+Authorization: Bearer {{bob}}
+
+###
+# Le même, demandé par Alice : 200.
+GET {{host}}/v1/journeys/{{secret}}
+Authorization: Bearer {{alice}}
+
+###
+# Liste filtrée et triée : recherche, tri par nombre d'étapes.
+GET {{host}}/v1/journeys?q=lisbonne&sort=steps&direction=desc
+
+###
+# Commentaire avec du HTML : stocké brut, renvoyé échappé (&lt;script&gt;).
+POST {{host}}/v1/journeys/{{lisbonne}}/comments
+Authorization: Bearer {{bob}}
+Content-Type: application/json
+
+{ "content": "<script>alert('coucou')</script>" }
+
+###
+# Les commentaires du carnet, du plus ancien au plus récent, paginés.
+GET {{host}}/v1/journeys/{{lisbonne}}/comments
+
+###
+# Suppression logique par son auteur : 204. Le commentaire disparaît de la liste, la ligne reste en base.
+DELETE {{host}}/v1/journeys/{{lisbonne}}/comments/{{commentToDelete}}
+Authorization: Bearer {{bob}}
+
+
+### ─── 13:00 Métier : v1/v2 et règles transverses ────────────────────────────
+
+# v1 : la forme courte.
+GET {{host}}/v1/journeys
+
+###
+# v2 : la forme détaillée (auteur, couverture, tags, date de modification). Les deux vivent ensemble.
+GET {{host}}/v2/journeys
+
+###
+# v2 détail : étapes et commentaires en une seule requête.
+GET {{host}}/v2/journeys/{{lisbonne}}
+
+###
+# Taille de page trop grande : ramenée à 50 au lieu d'être refusée.
+GET {{host}}/v1/journeys?size=1000
+
+###
+GET {{host}}/v1/status
+
+###
+# Compteurs : requêtes par statut, 429, temps de réponse, effet de la compression.
+GET {{host}}/v1/metrics
+
+
+### ─── À montrer au terminal (REST Client ne garde pas un flux ouvert) ─────────
+#
+# SSE, dans un terminal (laisser ouvert), puis poster un commentaire ci-dessus :
+#   curl -N https://carnet.lenapignolet.fr/v1/journeys/<lisbonne>/events
+#
+# WebSocket (présence des lecteurs), avec le jeton d'Alice :
+#   node -e 'const w=new WebSocket(process.argv[1]);w.onmessage=e=>console.log(String(e.data))' "wss://carnet.lenapignolet.fr/v1/journeys/<lisbonne>/live?token=<jeton>"
+#
+# 429, à garder pour la fin : derrière Apache, toutes les requêtes venues d'Internet partagent
+# le même compteur (voir trustProxy), donc toute l'API répond 429 pendant une minute :
+#   for i in $(seq 1 105); do curl -s -o /dev/null -w '%{http_code} ' https://carnet.lenapignolet.fr/v1/status; done
