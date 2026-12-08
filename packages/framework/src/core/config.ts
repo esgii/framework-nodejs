@@ -5,6 +5,11 @@ export interface ServerConfig {
   readonly host: string;
   readonly port: number;
   readonly bodyLimitBytes: number;
+  /**
+   * true quand l'API n'est joignable qu'à travers un reverse proxy (Apache en production) :
+   * l'IP du client est alors lue dans X-Forwarded-For. Absent : false, l'IP vient de la connexion.
+   */
+  readonly trustProxy?: boolean;
 }
 
 export interface DatabaseConfig {
