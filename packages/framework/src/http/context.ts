@@ -8,17 +8,19 @@ const noDb = toHandle(noDatabase);
 
 /**
  * Renvoie l'IP du client.
- * Derrière un proxy de confiance (Traefik), elle vient de l'en-tête X-Forwarded-For,
- * par exemple "203.0.113.7, 10.0.0.1" : le client est la première partie.
- * Sinon, elle vient de la connexion elle-même.
+ * Derrière un proxy de confiance (Apache), elle vient de l'en-tête X-Forwarded-For.
+ * Le proxy AJOUTE l'adresse qu'il voit à la fin de l'en-tête reçu : si le client envoie
+ * lui-même "X-Forwarded-For: 6.6.6.6", l'API reçoit "6.6.6.6, 203.0.113.7".
+ * Seule la dernière partie vient du proxy : c'est elle qu'on garde, la première est inventable.
+ * Sans proxy de confiance, l'IP vient de la connexion elle-même.
  */
 function getClientIp(req: IncomingMessage, trustProxy: boolean): string {
     if (trustProxy) {
         const header = req.headers["x-forwarded-for"];
-        const value = Array.isArray(header) ? header[0] : header;
-        const first = value?.split(",")[0]?.trim();
-        if (first) {
-            return first;
+        const value = Array.isArray(header) ? header.join(",") : header;
+        const last = value?.split(",").at(-1)?.trim();
+        if (last) {
+            return last;
         }
     }
     return req.socket.remoteAddress ?? "";

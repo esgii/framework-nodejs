@@ -312,6 +312,33 @@ describe("ctx.db : la base ouverte par le kernel, donnée au contrôleur", () =>
     });
 });
 
+describe("server.trustProxy : l'IP du client derrière le reverse proxy", () => {
+    it("sans trustProxy, ignore X-Forwarded-For et garde l'IP de la connexion", async () => {
+        Route.get("/ip", ({ ip }) => json({ ip }));
+        const { base } = await boot();
+
+        const response = await fetch(`${base}/v1/ip`, { headers: { "x-forwarded-for": "203.0.113.7" } });
+
+        expect(await response.json()).toEqual({ ip: "127.0.0.1" });
+    });
+
+    it("avec trustProxy, lit l'adresse ajoutée par le proxy, pas celle inventée par le client", async () => {
+        Route.get("/ip", ({ ip }) => json({ ip }));
+        const port = await freePort();
+        const kernel = createKernel(
+            config(port, { server: { host: "127.0.0.1", port, bodyLimitBytes: 100, trustProxy: true } }),
+        );
+        kernels.push(kernel);
+        await kernel.start();
+
+        const response = await fetch(`http://127.0.0.1:${port}/v1/ip`, {
+            headers: { "x-forwarded-for": "6.6.6.6, 203.0.113.7" },
+        });
+
+        expect(await response.json()).toEqual({ ip: "203.0.113.7" });
+    });
+});
+
 describe("kernel.use", () => {
     it("ajoute un middleware global, exécuté pour toutes les requêtes", async () => {
         quiet();

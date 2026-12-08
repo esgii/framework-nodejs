@@ -34,7 +34,7 @@ Le `HEALTHCHECK` interroge `GET /v1/status` toutes les 10 secondes. Cette route 
 `docker-compose.yml` lance deux services :
 
 - **db** : PostgreSQL 16, sans port publié (joignable seulement par l'API, sur le réseau interne de Compose). Ses données sont dans le volume nommé `pgdata` ;
-- **api** : l'image du `Dockerfile`, lancée quand `db` est prête (healthcheck `pg_isready`). Elle lit `.env`, mais Compose impose `NODE_ENV=production`, `UPLOAD_DIR=/data/uploads` (volume `uploads`) et une `DATABASE_URL` qui pointe vers `db`. Le port 3000 n'est publié que sur `127.0.0.1` : depuis Internet, l'accès passera par le reverse proxy.
+- **api** : l'image du `Dockerfile`, lancée quand `db` est prête (healthcheck `pg_isready`). Elle lit `.env`, mais Compose impose `NODE_ENV=production`, `UPLOAD_DIR=/data/uploads` (volume `uploads`) et une `DATABASE_URL` qui pointe vers `db`. Le port 3000 n'est publié que sur `127.0.0.1` : depuis Internet, l'accès passera par le reverse proxy. Pour la même raison, Compose impose `TRUST_PROXY=true` : l'API ne reçoit que des requêtes du proxy, donc l'IP du client (limite de débit, logs) est lue dans `X-Forwarded-For`, en gardant la **dernière** adresse, celle qu'ajoute le proxy. Les précédentes peuvent être inventées par le client. Sans proxy devant l'API, laisser `TRUST_PROXY` absent.
 
 Les deux services redémarrent seuls (`restart: unless-stopped`), y compris après un redémarrage de la machine.
 
