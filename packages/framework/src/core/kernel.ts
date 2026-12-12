@@ -10,7 +10,7 @@ import { toHandle } from "../db/handle.js";
 import { readBody } from "../http/body.js";
 import { buildContext, parseTarget } from "../http/context.js";
 import { toErrorResponse } from "../http/error-handler.js";
-import { BadRequestError } from "../http/errors.js";
+import { BadRequestError, HttpError } from "../http/errors.js";
 import { send } from "../http/send.js";
 import { EventStream } from "../http/sse.js";
 import { validateAndRun } from "../http/validate.js";
@@ -38,13 +38,31 @@ import {
 /** Marqueur interne : la chaîne de la route WebSocket a accepté la connexion (101 déjà envoyé). */
 const SWITCHED: HttpResponse = { status: 101, headers: {}, body: null };
 
+/** L'état du serveur, affiché par la commande status de la CLI (BON-04). */
+export interface KernelStatus {
+  readonly listening: boolean;
+  readonly paused: boolean;
+  readonly port: number;
+  readonly host: string;
+}
+
 /** Ce que l'app reçoit : de quoi ajouter des middlewares, démarrer et arrêter le serveur. */
 export interface Kernel {
   /** Ajoute un middleware global : il s'exécute pour toutes les requêtes, après ceux déjà ajoutés. */
   use(middleware: Middleware): void;
-  /** Lance le serveur HTTP sur config.server.host et config.server.port. */
+  /** Lance le serveur HTTP sur l'adresse courante (config.server au départ). Sans effet s'il écoute déjà. */
   start(): Promise<void>;
-  /** Arrête de prendre des requêtes, laisse finir celles en cours, puis ferme la base. */
+  /** BON-04 : arrête d'écouter SANS fermer la base, pour pouvoir relancer avec start(). */
+  halt(): Promise<void>;
+  /** BON-04 : en pause, toute requête reçoit un 503 au format d'erreur unique. */
+  pause(): void;
+  /** BON-04 : sort de la pause, les requêtes sont de nouveau traitées. */
+  resume(): void;
+  /** BON-04 : change l'adresse d'écoute ; si le serveur écoute, il est relancé sur la nouvelle. */
+  moveTo(port: number, host: string): Promise<void>;
+  /** BON-04 : écoute ou non, en pause ou non, et sur quelle adresse. */
+  status(): KernelStatus;
+  /** Arrêt définitif : arrête d'écouter, laisse finir les requêtes en cours, puis ferme la base. */
   stop(): Promise<void>;
 }
 
@@ -75,7 +93,7 @@ export function createKernel(config: FrameworkConfig): Kernel {
   // Les détails d'une erreur (message, pile) ne sont montrés qu'en développement.
   const env = config.env === "production" ? "production" : "development";
   const onError = (error: unknown): HttpResponse =>
-    toErrorResponse(error, env, console.error);
+      toErrorResponse(error, env, console.error);
 
   // Middlewares globaux exigés par le sujet, dans cet ordre (voir la doc MWO) ;
   // ceux ajoutés par kernel.use() viennent après.
@@ -84,6 +102,16 @@ export function createKernel(config: FrameworkConfig): Kernel {
     securityHeaders(config.securityHeaders, onError),
     cors(config.cors, onError),
   ];
+
+  // BON-04 : l'adresse d'écoute et la pause peuvent changer pendant que le kernel tourne (CLI).
+  let port = config.server.port;
+  let host = config.server.host;
+  let paused = false;
+
+  /** En pause, toute requête (HTTP ou WebSocket) est refusée par un 503 au format d'erreur unique. */
+  function refuseIfPaused(): void {
+    if (paused) throw new HttpError(503, "SERVICE_UNAVAILABLE", "Server paused");
+  }
 
   /** Traite une requête de bout en bout et renvoie toujours une réponse. */
   async function respond(req: IncomingMessage): Promise<HttpResponse> {
@@ -96,6 +124,8 @@ export function createKernel(config: FrameworkConfig): Kernel {
     try {
       // String() : sur un serveur, Node donne toujours la méthode ; son type dit
       // undefined seulement parce qu'il sert aussi aux requêtes envoyées par un client.
+      // En pause : l'erreur est gardée comme un 404, donc journal et en-têtes de sécurité quand même.
+      refuseIfPaused();
       match = resolver.resolve(String(req.method), parseTarget(req.url).path);
       body = await readBody(req, config.server.bodyLimitBytes);
     } catch (error: unknown) {
@@ -103,12 +133,12 @@ export function createKernel(config: FrameworkConfig): Kernel {
     }
 
     const ctx = buildContext(
-      req,
-      match?.resolved ?? null,
-      match?.params ?? {},
-      false,
-      body,
-      handle,
+        req,
+        match?.resolved ?? null,
+        match?.params ?? {},
+        false,
+        body,
+        handle,
     );
     const handler = async (c: Context): Promise<HttpResponse> => {
       if (match === undefined || failure !== undefined) throw failure;
@@ -117,8 +147,8 @@ export function createKernel(config: FrameworkConfig): Kernel {
     };
 
     const run = withErrorHandling(
-      compose(buildChain(globals, match?.route), handler),
-      onError,
+        compose(buildChain(globals, match?.route), handler),
+        onError,
     );
     return run(ctx);
   }
@@ -129,8 +159,8 @@ export function createKernel(config: FrameworkConfig): Kernel {
    * retour à la ligne dans un en-tête), rien n'est encore parti : on envoie une 500 à la place.
    */
   async function handleRequest(
-    req: IncomingMessage,
-    res: ServerResponse,
+      req: IncomingMessage,
+      res: ServerResponse,
   ): Promise<void> {
     try {
       const response = await respond(req);
@@ -159,9 +189,9 @@ export function createKernel(config: FrameworkConfig): Kernel {
 
   /** Lance le contrôleur WebSocket ; s'il plante, l'erreur est notée et la connexion fermée (1011). */
   async function serve(
-    handler: WebSocketHandler,
-    ctx: Context,
-    connection: WebSocketConnection,
+      handler: WebSocketHandler,
+      ctx: Context,
+      connection: WebSocketConnection,
   ): Promise<void> {
     try {
       await handler(ctx, connection);
@@ -184,46 +214,47 @@ export function createKernel(config: FrameworkConfig): Kernel {
    * Toute erreur avant le 101 devient une vraie réponse HTTP au format d'erreur unique.
    */
   async function handleUpgrade(
-    req: IncomingMessage,
-    socket: Duplex,
-    head: Buffer,
+      req: IncomingMessage,
+      socket: Duplex,
+      head: Buffer,
   ): Promise<void> {
     const run = withErrorHandling(async (): Promise<HttpResponse> => {
+      refuseIfPaused();
       const match = resolver.resolve(
-        String(req.method),
-        parseTarget(req.url).path,
+          String(req.method),
+          parseTarget(req.url).path,
       );
       const handler = websocketHandler(match.route.controller);
       if (handler === undefined)
         throw new BadRequestError(
-          "This route does not accept WebSocket connections",
+            "This route does not accept WebSocket connections",
         );
       const key = handshakeKey(req);
       const ctx = buildContext(
-        req,
-        match.resolved,
-        match.params,
-        false,
-        undefined,
-        handle,
+          req,
+          match.resolved,
+          match.params,
+          false,
+          undefined,
+          handle,
       );
 
       return compose(
-        buildChain([], match.route),
-        async (c: Context): Promise<HttpResponse> => {
-          writeHandshake(socket, key);
-          // Taille maximale d'un message : la même que pour le corps d'une requête HTTP.
-          const connection = new WebSocketConnection(
-            socket,
-            head,
-            config.server.bodyLimitBytes,
-            (error) => console.error(error),
-          );
-          connections.add(connection);
-          connection.onClose(() => connections.delete(connection));
-          void serve(handler, c, connection);
-          return SWITCHED;
-        },
+          buildChain([], match.route),
+          async (c: Context): Promise<HttpResponse> => {
+            writeHandshake(socket, key);
+            // Taille maximale d'un message : la même que pour le corps d'une requête HTTP.
+            const connection = new WebSocketConnection(
+                socket,
+                head,
+                config.server.bodyLimitBytes,
+                (error) => console.error(error),
+            );
+            connections.add(connection);
+            connection.onClose(() => connections.delete(connection));
+            void serve(handler, c, connection);
+            return SWITCHED;
+          },
       )(ctx);
     }, onError);
 
@@ -240,27 +271,50 @@ export function createKernel(config: FrameworkConfig): Kernel {
     void handleUpgrade(req, socket, head);
   });
 
-  /** Arrête de prendre des requêtes, laisse finir celles en cours, puis ferme la base. */
-  async function stop(): Promise<void> {
-    // Un second Ctrl+C pendant l'arrêt n'est plus intercepté : il coupe tout de suite.
-    process.off("SIGTERM", onSignal);
-    process.off("SIGINT", onSignal);
+  /** Écoute sur l'adresse courante. Sans effet si le serveur écoute déjà. */
+  function listen(): Promise<void> {
+    if (server.listening) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      // Port déjà pris, adresse invalide… : start() échoue au lieu de planter le processus.
+      server.once("error", reject);
+      server.listen(port, host, () => {
+        server.off("error", reject);
+        // Les signaux ne sont écoutés que pendant que le kernel tourne. off() d'abord :
+        // après un halt() puis un start(), ils ne sont pas inscrits deux fois.
+        process.off("SIGTERM", onSignal);
+        process.off("SIGINT", onSignal);
+        process.once("SIGTERM", onSignal);
+        process.once("SIGINT", onSignal);
+        resolve();
+      });
+    });
+  }
+
+  /** Arrête d'écouter, laisse finir les requêtes en cours ; la base reste ouverte. */
+  async function closeServer(): Promise<void> {
     // 1001 « le serveur s'en va » : chaque client WebSocket reçoit une fermeture propre.
     for (const connection of connections)
       connection.close(1001, "Server shutting down");
-    if (server.listening) {
-      // Les flux SSE d'abord : on les termine proprement (le client reçoit la fin de la réponse,
+    if (!server.listening) return;
+    // Les flux SSE d'abord : on les termine proprement (le client reçoit la fin de la réponse,
       // EventSource se reconnectera plus tard), et on attend que leur dernière ligne soit partie.
       const streams = [...eventStreams];
       for (const stream of streams) stream.close();
       await Promise.allSettled(streams.map((stream) => finished(stream)));
       // close() refuse les nouvelles connexions et attend la fin des requêtes en cours.
-      await new Promise<void>((resolve) => {
-        server.close(() => resolve());
-        // Les connexions keep-alive inactives garderaient le serveur ouvert : on les ferme.
-        server.closeIdleConnections();
-      });
-    }
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve());
+      // Les connexions keep-alive inactives garderaient le serveur ouvert : on les ferme.
+      server.closeIdleConnections();
+    });
+  }
+
+  /** Arrête de prendre des requêtes, laisse finir celles en cours, puis ferme la base. */
+  async function stop(): Promise<void> {
+    // Un second Ctrl+C pendant l'arrêt n'est plus intercepté : il coupe tout de suite.
+    process.off("SIGTERM", onSignal);
+    process.off("SIGINT", onSignal);
+    await closeServer();
     await db.close();
   }
 
@@ -271,8 +325,8 @@ export function createKernel(config: FrameworkConfig): Kernel {
    */
   function onSignal(signal: NodeJS.Signals): void {
     // Visible dans `docker compose logs api` : la preuve d'un arrêt propre (DEP-05).
-        console.log(`[kernel] ${signal} reçu : arrêt propre (requêtes en cours terminées, puis base fermée)`);
-        void stop().then(() => console.log("[kernel] arrêt terminé : serveur et base fermés"));
+    console.log(`[kernel] ${signal} reçu : arrêt propre (requêtes en cours terminées, puis base fermée)`);
+    void stop().then(() => console.log("[kernel] arrêt terminé : serveur et base fermés"));
   }
 
   return {
@@ -280,18 +334,29 @@ export function createKernel(config: FrameworkConfig): Kernel {
       globals.push(middleware);
     },
 
-    start() {
-      return new Promise((resolve, reject) => {
-        // Port déjà pris, adresse invalide… : start() échoue au lieu de planter le processus.
-        server.once("error", reject);
-        server.listen(config.server.port, config.server.host, () => {
-          server.off("error", reject);
-          // Les signaux ne sont écoutés que pendant que le serveur tourne.
-          process.once("SIGTERM", onSignal);
-          process.once("SIGINT", onSignal);
-          resolve();
-        });
-      });
+    start: listen,
+
+    halt: closeServer,
+
+    pause() {
+      paused = true;
+    },
+
+    resume() {
+      paused = false;
+    },
+
+    async moveTo(nextPort, nextHost) {
+      const wasListening = server.listening;
+      await closeServer();
+      port = nextPort;
+      host = nextHost;
+      // Arrêté avant : on garde juste la nouvelle adresse pour le prochain start().
+      if (wasListening) await listen();
+    },
+
+    status() {
+      return { listening: server.listening, paused, port, host };
     },
 
     stop,
