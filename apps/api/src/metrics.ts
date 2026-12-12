@@ -1,10 +1,13 @@
 import { Readable } from "node:stream";
-import { HttpError, json, type Controller, type HttpResponse, type Middleware } from "@carnet/framework";
+import { HttpError, json, type HttpResponse, type Next } from "@carnet/framework";
+
+/** Un middleware qui ne lit pas le contexte : il se teste sans fabriquer de faux contexte. */
+type ContextFreeMiddleware = (ctx: unknown, next: Next) => Promise<HttpResponse>;
 
 export interface Metrics {
-    readonly record: Middleware;
-    readonly measure: Middleware;
-    readonly show: Controller;
+    readonly record: ContextFreeMiddleware;
+    readonly measure: ContextFreeMiddleware;
+    readonly show: () => HttpResponse;
 }
 
 /**
@@ -56,7 +59,7 @@ export function createMetrics(now: () => number = Date.now): Metrics {
      * Middleware qui compte chaque requête (y compris les 429) et la taille envoyée après compression.
      * Utilisée par : createApp (app.ts), avant la limitation de débit.
      */
-    const record: Middleware = async (_ctx, next) => {
+    const record: ContextFreeMiddleware = async (_ctx, next) => {
         const start = now();
         let response: HttpResponse;
         try {
@@ -75,7 +78,7 @@ export function createMetrics(now: () => number = Date.now): Metrics {
      * Middleware qui mesure la taille des réponses avant compression.
      * Utilisée par : createApp (app.ts), après la compression.
      */
-    const measure: Middleware = async (_ctx, next) => {
+    const measure: ContextFreeMiddleware = async (_ctx, next) => {
         const response = await next();
         bytesBefore += bodyBytes(response);
         return response;
@@ -85,7 +88,7 @@ export function createMetrics(now: () => number = Date.now): Metrics {
      * Renvoie les compteurs en JSON : requêtes par statut, temps de réponse, effet de la compression.
      * Utilisée par : la route GET /metrics (routes.ts).
      */
-    const show: Controller = () => {
+    const show = (): HttpResponse => {
         const statuses = Object.fromEntries([...byStatus].sort(([a], [b]) => a - b).map(([s, n]) => [String(s), n]));
         return json({
             uptimeSeconds: Math.floor((now() - startedAt) / 1000),

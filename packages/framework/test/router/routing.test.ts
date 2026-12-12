@@ -3,13 +3,14 @@
  * déclarer (Route), figer (Route.freeze), chercher (createResolver), générer (url).
  * Les tests détaillés de chaque morceau sont dans compile, resolve, group, names,
  * version et url.test.ts ; ici, un test par cas de la liste du planning.
+ * Le 404 et le 405 (avec Allow et le format d'erreur unique) sont testés dans resolve.test.ts.
  * Le registre est vidé avant chaque test par test/setup.ts (Route.clear()).
  */
 import { IncomingMessage } from "node:http";
 import { Socket } from "node:net";
 import { describe, expect, it } from "vitest";
 import { buildContext } from "../../src/http/context.js";
-import { HttpError, MethodNotAllowedError, NotFoundError } from "../../src/http/errors.js";
+import { NotFoundError } from "../../src/http/errors.js";
 import { RouteError } from "../../src/router/errors.js";
 import { getRoutes } from "../../src/router/registry.js";
 import { createResolver, type Resolver } from "../../src/router/resolve.js";
@@ -75,37 +76,6 @@ describe("RTE-10 · priorité statique", () => {
     const resolver = boot();
     expect(await hit(resolver, "GET", "/v1/users/me")).toBe("me");
     expect(await hit(resolver, "GET", "/v1/users/42")).toBe("show");
-  });
-});
-
-describe("RTE-10 · 404 et 405", () => {
-  it("répond 404 au format unique pour un chemin inconnu", () => {
-    Route.get("/journeys", named("index"));
-    const resolver = boot();
-    expect(() => resolver.resolve("GET", "/v1/nothing")).toThrow(NotFoundError);
-    try {
-      resolver.resolve("GET", "/v1/nothing");
-    } catch (error) {
-      expect(error instanceof HttpError && error.toResponse()).toMatchObject({
-        status: 404,
-        body: { error: { code: "NOT_FOUND" } },
-      });
-    }
-  });
-
-  it("répond 405 avec Allow quand seule la méthode est fausse", () => {
-    Route.get("/journeys/{id}", named("show"));
-    Route.delete("/journeys/{id}", named("destroy"));
-    const resolver = boot();
-    expect(() => resolver.resolve("POST", "/v1/journeys/3")).toThrow(MethodNotAllowedError);
-    try {
-      resolver.resolve("POST", "/v1/journeys/3");
-    } catch (error) {
-      expect(error instanceof HttpError && error.toResponse()).toMatchObject({
-        status: 405,
-        headers: { allow: "GET, DELETE" },
-      });
-    }
   });
 });
 

@@ -2,10 +2,14 @@
  * SEC-05 : la sécurité de bout en bout. Chaque cas passe par une vraie route protégée
  * (authenticate + requireRole + gestionnaire d'erreurs), et on regarde la réponse
  * HTTP que le client reçoit vraiment. Un test par cas.
+ *
+ * Les cas détaillés sont testés à leur niveau, et ne sont pas refaits ici :
+ * - hachage et sel : password.test.ts ;
+ * - jeton modifié, alg: none, autre algorithme : token.test.ts (verifyToken) ;
+ * - en-têtes Authorization mal formés : auth.test.ts.
  */
 import { IncomingMessage } from "node:http";
 import { Socket } from "node:net";
-import jwt from "jsonwebtoken";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { withErrorHandling } from "../../src/core/pipeline.ts";
 import { buildContext } from "../../src/http/context.ts";
@@ -13,7 +17,6 @@ import { toErrorResponse } from "../../src/http/error-handler.ts";
 import { authenticate } from "../../src/middleware/auth.ts";
 import { compose } from "../../src/middleware/compose.ts";
 import { requireRole } from "../../src/middleware/role.ts";
-import { hashPassword, verifyPassword } from "../../src/security/password.ts";
 import { signToken } from "../../src/security/token.ts";
 import type { HttpResponse } from "../../src/types.ts";
 
@@ -48,16 +51,6 @@ function errorBody(code: string, message: string): unknown {
 afterEach(() => {
   logs = [];
   vi.useRealTimers();
-});
-
-describe("SEC-05 : hachage", () => {
-  it("le mot de passe n'est jamais stocké : seul un hash salé l'est, et il se vérifie", async () => {
-    const hash = await hashPassword("secret123", 4);
-
-    expect(hash.includes("secret123")).toBe(false);
-    expect(await verifyPassword("secret123", hash)).toBe(true);
-    expect(await verifyPassword("mauvais", hash)).toBe(false);
-  });
 });
 
 describe("SEC-05 : jetons et rôles, vus par le client", () => {
@@ -105,27 +98,6 @@ describe("SEC-05 : jetons et rôles, vus par le client", () => {
 
     expect(response.status).toBe(401);
     expect(response.body).toEqual(errorBody("UNAUTHORIZED", "Invalid token"));
-  });
-
-  it("jeton modifié pour devenir admin → 401", async () => {
-    const [header, , signature] = signToken(
-      { sub: 42, role: "user" },
-      SECRET,
-      ONE_HOUR,
-    ).split(".");
-    const forged = Buffer.from(
-      JSON.stringify({ sub: "42", role: "admin", exp: 9999999999 }),
-    ).toString("base64url");
-
-    expect((await call(`${header}.${forged}.${signature}`)).status).toBe(401);
-  });
-
-  it("jeton sans signature (alg: none) → 401", async () => {
-    const unsigned = jwt.sign({ sub: "42", role: "admin" }, "", {
-      algorithm: "none",
-    });
-
-    expect((await call(unsigned)).status).toBe(401);
   });
 
   it("rôle insuffisant : jeton valide, mais rôle user → 403", async () => {
