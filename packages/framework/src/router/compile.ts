@@ -1,14 +1,9 @@
 import { RouteError } from "./errors.js";
 
-/** Résultat de la compilation d'un motif comme '/journeys/{journeyId}/steps'. */
 export interface CompiledPattern {
-  /** Le motif d'origine, pour les messages d'erreur. */
   readonly pattern: string;
-  /** RegExp avec un groupe nommé par paramètre : (?<journeyId>[^/]+). */
   readonly regex: RegExp;
-  /** Noms des paramètres, dans l'ordre d'apparition. */
   readonly names: readonly string[];
-  /** true si le motif n'a aucun paramètre (le résolveur le mettra dans une Map, RTE-05). */
   readonly isStatic: boolean;
 }
 
@@ -20,17 +15,19 @@ type Token =
       readonly wildcard: boolean;
     };
 
-/** Un nom de paramètre est un identifiant : lettre ou _, puis lettres, chiffres ou _. */
 const PARAM_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
+/**
+ * Échappe les caractères spéciaux d'une RegExp dans un texte.
+ * Utilisée par : compile (router/compile.ts).
+ */
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /**
- * Découpe un segment ('{name}.json', 'v{version}', 'users') en morceaux littéraux
- * et paramètres. Lecture caractère par caractère : contrairement à une regex,
- * aucune accolade orpheline ne peut passer inaperçue.
+ * Découpe un segment de motif ('{name}.json', 'users') en morceaux littéraux et en paramètres.
+ * Utilisée par : compile (router/compile.ts).
  */
 function tokenize(segment: string, pattern: string): Token[] {
   const tokens: Token[] = [];
@@ -52,7 +49,6 @@ function tokenize(segment: string, pattern: string): Token[] {
     if (open > position) {
       tokens.push({ kind: "literal", value: segment.slice(position, open) });
     }
-    // '{id' (pas de }) ou '{a{b}' (une { s'ouvre avant la fermeture de la première)
     const inner = segment.slice(open + 1, close);
     if (close === -1 || inner.includes("{")) {
       throw new RouteError(`Accolade non fermée dans « ${pattern} »`);
@@ -69,12 +65,8 @@ function tokenize(segment: string, pattern: string): Token[] {
 }
 
 /**
- * Compile un motif de route en RegExp. Lève une RouteError au démarrage si le
- * motif est invalide, pour ne jamais découvrir l'erreur pendant une requête.
- *
- *   compile('/users/{id}')       → /^\/users\/(?<id>[^/]+)\/?$/
- *   compile('/f/{name}.json')    → /^\/f\/(?<name>[^/]+)\.json\/?$/
- *   compile('/files/{path*}')    → /^\/files\/(?<path>.+)\/?$/
+ * Compile un motif de route en RegExp, ou lève une RouteError au démarrage s'il est invalide.
+ * Utilisée par : createResolver (router/resolve.ts).
  */
 export function compile(pattern: string): CompiledPattern {
   const segments = pattern.split("/").filter((segment) => segment !== "");
@@ -106,7 +98,6 @@ export function compile(pattern: string): CompiledPattern {
         );
       }
       if (previousWasParam) {
-        // '{a}{b}' : impossible de savoir où finit a et où commence b.
         throw new RouteError(
           `Deux paramètres collés sans séparateur dans « ${pattern} »`,
         );
@@ -129,7 +120,6 @@ export function compile(pattern: string): CompiledPattern {
 
   return {
     pattern,
-    // '/?' : '/users/42/' est accepté comme '/users/42'.
     regex: new RegExp(`^${source}/?$`),
     names,
     isStatic: names.length === 0,
@@ -137,8 +127,8 @@ export function compile(pattern: string): CompiledPattern {
 }
 
 /**
- * Teste un chemin contre un motif compilé. Renvoie les paramètres capturés,
- * ou null si le chemin ne correspond pas.
+ * Teste un chemin contre un motif compilé et renvoie les paramètres capturés, ou null.
+ * Utilisée par : resolve, allowedMethods de createResolver (router/resolve.ts).
  */
 export function matchPattern(
   compiled: CompiledPattern,

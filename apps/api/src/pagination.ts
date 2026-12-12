@@ -2,32 +2,27 @@ import { UnprocessableError, type Schema } from "@carnet/framework";
 import { MAX_PAGE_SIZE } from "./schemas.js";
 
 /**
- * Les règles communes à toutes les listes de l'app.
- * Chaque contrôleur de liste écrit : const filters = readPageQuery(schema, ctx.query);
- */
-
-/**
- * Valide les paramètres de la query (?size=20&offset=40…) avec le schéma de la liste.
- * Le kernel ne valide que le corps : la query est validée ici, avec le même format d'erreur (422).
+ * Valide la query string (?size=20&offset=40) avec un schéma, sinon 422.
+ * Utilisée par : readPageQuery (pagination.ts).
  */
 export function readQuery<T>(schema: Schema<T>, query: URLSearchParams): T {
-  // Object.fromEntries : { size: "20", offset: "40" }. Toutes les valeurs sont des chaînes,
-  // d'où coerce dans les schémas pour les nombres.
   const result = schema.parse(Object.fromEntries(query));
   if (!result.ok) throw new UnprocessableError(result.errors);
   return result.value;
 }
 
 /**
- * Ramène la taille de page au maximum : ?size=1000 donne 50.
- * Le sujet demande de ramener, pas de refuser : le client reçoit quand même une page,
- * et la réponse contient la taille réellement appliquée ("size": 50).
+ * Ramène la taille de page à MAX_PAGE_SIZE au lieu de la refuser (?size=1000 donne 50).
+ * Utilisée par : readPageQuery (pagination.ts).
  */
 export function clampPageSize<T extends { readonly size: number }>(page: T): T {
   return { ...page, size: Math.min(page.size, MAX_PAGE_SIZE) };
 }
 
-/** Les deux à la suite : la forme à utiliser dans tous les contrôleurs de liste. */
+/**
+ * Valide la query d'une liste et plafonne la taille de page.
+ * Utilisée par : listJourneysV1, listJourneysV2 (controllers/journeys.ts), listJourneyComments (comments/controllers.ts).
+ */
 export function readPageQuery<T extends { readonly size: number }>(
   schema: Schema<T>,
   query: URLSearchParams,

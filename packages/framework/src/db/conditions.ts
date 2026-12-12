@@ -1,27 +1,22 @@
-/**
- * Ce que partagent SELECT, UPDATE et DELETE : les valeurs, les opérateurs,
- * et les conditions du WHERE écrites en SQL avec des paramètres liés.
- */
 import { quoteIdent } from "./identifiers.ts";
 
-/** Une requête mal construite dans le code (opérateur inconnu, UPDATE sans WHERE…) : un bug, donc un 500. */
+/**
+ * Erreur levée par une requête mal construite dans le code (opérateur inconnu, UPDATE sans WHERE…) : un bug, donc une 500.
+ * Utilisée par : le Query Builder (db/conditions.ts, db/select.ts, db/write.ts) et db/connection.ts, db/handle.ts.
+ */
 export class QueryError extends Error {
   override readonly name = "QueryError";
 }
 
-/** Une valeur qu'on peut comparer. Pas de null : on utilise whereNull pour ça. */
 export type SqlValue = string | number | bigint | boolean | Date;
 
-/** Une valeur envoyée à la base : null est permis pour écrire (INSERT, UPDATE), pas pour comparer. */
 export type SqlParam = SqlValue | null;
 
-/** Le texte SQL, et les valeurs qui remplacent $1, $2… dans le même ordre. */
 export interface SqlQuery {
   readonly text: string;
   readonly values: readonly SqlParam[];
 }
 
-/** Les opérateurs de comparaison autorisés (liste blanche). */
 export type Operator = "=" | "<>" | "<" | "<=" | ">" | ">=" | "like" | "ilike";
 
 const OPERATORS: ReadonlySet<string> = new Set([
@@ -69,34 +64,44 @@ export type Condition =
       readonly text: string;
     };
 
-/** column <opérateur> valeur. */
+/**
+ * Construit une condition « colonne opérateur valeur », en refusant tout opérateur hors de la liste blanche.
+ * Utilisée par : SelectQuery.where, SelectQuery.orWhere (db/select.ts), FilteredQuery.where, FilteredQuery.orWhere (db/write.ts).
+ */
 export function compare(
   join: Join,
   column: string,
   operator: Operator,
   value: SqlValue,
 ): Condition {
-  // TypeScript refuse déjà un autre opérateur ; ceci protège à l'exécution.
   if (!OPERATORS.has(operator)) {
     throw new QueryError(`Operator not allowed: "${operator}"`);
   }
   return { join, kind: "compare", column: quoteIdent(column), operator, value };
 }
 
-/** column IN (…). */
+/**
+ * Construit une condition « colonne IN (…) ».
+ * Utilisée par : SelectQuery.whereIn (db/select.ts), FilteredQuery.whereIn (db/write.ts).
+ */
 export function inList(column: string, values: readonly SqlValue[]): Condition {
   return { join: "AND", kind: "in", column: quoteIdent(column), values };
 }
 
-/** column IS NULL, ou IS NOT NULL. */
+/**
+ * Construit une condition « colonne IS NULL » ou « IS NOT NULL ».
+ * Utilisée par : SelectQuery.whereNull, SelectQuery.whereNotNull (db/select.ts), FilteredQuery.whereNull, FilteredQuery.whereNotNull (db/write.ts).
+ */
 export function isNull(column: string, not: boolean): Condition {
   return { join: "AND", kind: "null", column: quoteIdent(column), not };
 }
 
-/** La langue de la recherche plein texte : fixée dans le code, jamais choisie par le client. */
 const SEARCH_LANGUAGE = "'french'";
 
-/** Recherche plein texte dans une ou plusieurs colonnes ; le texte cherché reste une valeur liée. */
+/**
+ * Construit une condition de recherche plein texte sur une ou plusieurs colonnes.
+ * Utilisée par : SelectQuery.whereSearch (db/select.ts).
+ */
 export function search(columns: readonly string[], text: string): Condition {
   if (columns.length === 0) {
     throw new QueryError("Full-text search needs at least one column");
@@ -109,13 +114,19 @@ export function search(columns: readonly string[], text: string): Condition {
   };
 }
 
-/** Une valeur ajoutée à la liste, remplacée dans le texte par $1, $2… */
+/**
+ * Ajoute une valeur à la liste des paramètres et renvoie son repère $n.
+ * Utilisée par : renderOne (db/conditions.ts), SelectQuery.#sql (db/select.ts), InsertQuery.toSQL, UpdateQuery.toSQL (db/write.ts).
+ */
 export function bind(value: SqlParam, values: SqlParam[]): string {
   values.push(value);
   return `$${values.length}`;
 }
 
-/** Écrit les conditions en SQL ; chaque valeur est ajoutée à `values` et remplacée par $n. */
+/**
+ * Écrit une liste de conditions en SQL, avec les valeurs en paramètres liés.
+ * Utilisée par : renderOne (db/conditions.ts), SelectQuery.#sql (db/select.ts), FilteredQuery.tail (db/write.ts).
+ */
 export function render(
   conditions: readonly Condition[],
   values: SqlParam[],
@@ -130,21 +141,22 @@ export function render(
   return parts.join(" ");
 }
 
+/**
+ * Écrit une seule condition en SQL (comparaison, IN, NULL, recherche ou groupe).
+ * Utilisée par : render (db/conditions.ts).
+ */
 function renderOne(condition: Condition, values: SqlParam[]): string {
   switch (condition.kind) {
     case "compare":
       return `${condition.column} ${condition.operator.toUpperCase()} ${bind(condition.value, values)}`;
     case "in":
-      // IN () est du SQL invalide : une liste vide ne correspond à rien.
       return condition.values.length === 0
         ? "FALSE"
         : `${condition.column} IN (${condition.values.map((value) => bind(value, values)).join(", ")})`;
     case "null":
       return `${condition.column} IS ${condition.not ? "NOT " : ""}NULL`;
     case "search": {
-      // Un texte vide ou fait d'espaces ne filtre rien : toutes les lignes restent.
       if (condition.text.trim() === "") return "";
-      // coalesce : une colonne NULL ferait disparaître tout le texte (NULL || 'x' vaut NULL).
       const document = condition.columns
         .map((column) => `coalesce(${column}, '')`)
         .join(" || ' ' || ");

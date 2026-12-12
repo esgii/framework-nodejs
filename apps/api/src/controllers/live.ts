@@ -10,20 +10,6 @@ import {
 } from "@carnet/framework";
 import { parseId } from "./ownership.js";
 
-/**
- * BON-02 : discussion en direct sur un carnet, et nombre de lecteurs connectés (§ 4.2).
- *
- *   ws://…/v1/journeys/{journeyId}/live?token=<jeton>
- *
- * Le client envoie   { "text": "Superbe photo !" }
- * Tous les lecteurs du carnet reçoivent :
- *   { "type": "message", "author": { "id": 3, "displayName": "Léna" }, "text": "…", "sentAt": "…" }
- *   { "type": "presence", "readers": 2 }          à chaque arrivée ou départ
- * L'expéditeur seul reçoit, si son message est invalide :
- *   { "type": "error", "error": { "code": "VALIDATION_FAILED", "details": [...] } }
- */
-
-/** Les clés de ctx.state remplies par canJoinJourney, lues par le contrôleur. */
 const JOURNEY_ID = "live.journeyId";
 const DISPLAY_NAME = "live.displayName";
 
@@ -34,17 +20,13 @@ const journeyRow = v.object({
 });
 const nameRow = v.object({ display_name: v.string() });
 
-/** Un message du client : du texte brut, comme un commentaire (§ 3.2). */
 const incomingMessage = v.object({
   text: v.string({ trim: true, min: 1, max: 500 }),
 });
 
 /**
- * Middleware de la route : vérifié AVANT la poignée de main, donc refusé par une vraie
- * réponse HTTP au format d'erreur unique.
- * - carnet inexistant, identifiant illisible, ou carnet privé d'une autre personne → 404
- *   (même règle que la lecture d'un carnet : on ne révèle pas qu'il existe) ;
- * - sinon, range l'id du carnet et le nom de la personne dans ctx.state pour le contrôleur.
+ * Middleware qui refuse (404) un carnet non lisible avant la connexion WebSocket, puis range l'id du carnet et le nom du lecteur dans ctx.state.
+ * Utilisée par : la route GET /journeys/{journeyId}/live (routes.ts).
  */
 export const canJoinJourney: Middleware = async (ctx, next) => {
   if (ctx.user === null) throw new UnauthorizedError("Authentication required");
@@ -76,7 +58,10 @@ export const canJoinJourney: Middleware = async (ctx, next) => {
   return next();
 };
 
-/** JSON.parse sans exception : un texte qui n'est pas du JSON devient null, que le schéma refusera. */
+/**
+ * Lit du JSON sans lever d'exception : null si le texte est invalide.
+ * Utilisée par : liveJourney (controllers/live.ts).
+ */
 function parseJson(raw: string): unknown {
   try {
     const value: unknown = JSON.parse(raw);
@@ -87,15 +72,13 @@ function parseJson(raw: string): unknown {
 }
 
 /**
- * Le contrôleur WebSocket : une room par carnet (« journey:5 »).
- * Les abonnements (onMessage, onClose) sont faits tout de suite, sans await avant :
- * aucun message du client ne peut arriver avant qu'on l'écoute.
+ * Contrôleur WebSocket d'un carnet : discussion en direct et nombre de lecteurs connectés.
+ * Utilisée par : la route GET /journeys/{journeyId}/live (routes.ts).
  */
 export function liveJourney(rooms: Rooms): Controller<{ journeyId: string }> {
   return websocket<{ journeyId: string }>(({ user, state }, socket) => {
     const journeyId = state.get(JOURNEY_ID);
     const displayName = state.get(DISPLAY_NAME);
-    // canJoinJourney est toujours passé avant : sinon c'est un bug de routes.ts (fermeture 1011).
     if (
       user === null ||
       typeof journeyId !== "number" ||
@@ -105,14 +88,16 @@ export function liveJourney(rooms: Rooms): Controller<{ journeyId: string }> {
     }
     const author = { id: Number(user.id), displayName };
     const room = `journey:${journeyId}`;
+    /**
+     * Envoie à tous les lecteurs du carnet le nombre de lecteurs connectés.
+     * Utilisée par : liveJourney (controllers/live.ts), à chaque arrivée et départ.
+     */
     const presence = (): void =>
       rooms.broadcast(
         room,
         JSON.stringify({ type: "presence", readers: rooms.size(room) }),
       );
 
-    // join d'abord : la room retire la connexion à sa fermeture AVANT notre presence(),
-    // donc le nombre envoyé au départ de quelqu'un est déjà le bon.
     rooms.join(room, socket);
     socket.onClose(presence);
     presence();
@@ -120,7 +105,6 @@ export function liveJourney(rooms: Rooms): Controller<{ journeyId: string }> {
     socket.onMessage((raw) => {
       const message = incomingMessage.parse(parseJson(raw));
       if (!message.ok) {
-        // Même forme qu'une 422 de l'API, envoyée seulement à l'expéditeur.
         socket.send(
           JSON.stringify({
             type: "error",
@@ -129,7 +113,6 @@ export function liveJourney(rooms: Rooms): Controller<{ journeyId: string }> {
         );
         return;
       }
-      // Texte brut : le client l'affiche comme du texte (textContent), jamais comme du HTML.
       rooms.broadcast(
         room,
         JSON.stringify({

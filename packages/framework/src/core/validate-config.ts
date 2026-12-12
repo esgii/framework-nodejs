@@ -1,12 +1,14 @@
 import type { FrameworkConfig } from "./config.js";
 
 export interface ConfigIssue {
-  /** Chemin de la clé fautive */
   readonly key: string;
-  /** Explication lisible, ex: 'doit faire au moins 32 caractères'. */
   readonly reason: string;
 }
 
+/**
+ * Erreur qui liste toutes les valeurs fausses de la config.
+ * Utilisée par : validateConfig (core/validate-config.ts), boot (apps/api/src/main.ts).
+ */
 export class ConfigError extends Error {
   override readonly name = "ConfigError";
   readonly issues: readonly ConfigIssue[];
@@ -22,19 +24,23 @@ const MIN_SECRET_LENGTH = 32;
 const DATABASE_URL = /^postgres(ql)?:\/\/.+/;
 const MIME_TYPE = /^[a-z]+\/[a-z0-9.+-]+$/i;
 const API_VERSION = /^v\d+$/;
-/** Caractères autorisés dans un nom d'en-tête HTTP */
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const LINE_BREAK = /[\r\n]/;
 
+/** Utilisée par : validateConfig (core/validate-config.ts). */
 function isIntegerBetween(value: number, min: number, max: number): boolean {
   return Number.isInteger(value) && value >= min && value <= max;
 }
 
+/** Utilisée par : validateConfig (core/validate-config.ts). */
 function isPositiveInteger(value: number): boolean {
   return Number.isInteger(value) && value > 0;
 }
 
-/** Origine CORS : schéma http(s) + hôte (+ port), sans chemin ni barre finale. */
+/**
+ * Vérifie qu'une origine CORS est de la forme http(s)://hôte(:port), sans chemin.
+ * Utilisée par : validateConfig (core/validate-config.ts).
+ */
 function isOrigin(value: string): boolean {
   if (!URL.canParse(value)) return false;
   const url = new URL(value);
@@ -44,6 +50,10 @@ function isOrigin(value: string): boolean {
   );
 }
 
+/**
+ * Vérifie toute la config et lève une ConfigError qui nomme chaque valeur fausse.
+ * Utilisée par : createKernel (core/kernel.ts).
+ */
 export function validateConfig(config: FrameworkConfig): void {
   const issues: ConfigIssue[] = [];
   const check = (ok: boolean, key: string, reason: string): void => {
@@ -60,8 +70,6 @@ export function validateConfig(config: FrameworkConfig): void {
     api,
   } = config;
 
-  // Serveur
-  // Vérification de la présence d'un host et d'un port valide (entier entre 0 et 65535)
   check(server.host !== "", "server.host", "est vide");
   check(
     isIntegerBetween(server.port, 0, 65535),
@@ -74,8 +82,6 @@ export function validateConfig(config: FrameworkConfig): void {
     "doit être un entier strictement positif",
   );
 
-  // Base de données
-  // Vérification de la présence d'une URL et qu'elle commence par postgres:// ou postgresql://
   if (database.url === "") {
     check(false, "database.url", "est vide");
   } else {
@@ -86,8 +92,6 @@ export function validateConfig(config: FrameworkConfig): void {
     );
   }
 
-  // Authentification
-  // Vérification de la présence d'un secret et qu'il fasse au moins 32 caractères
   if (auth.jwtSecret === "") {
     check(false, "auth.jwtSecret", "est vide");
   } else {
@@ -97,21 +101,17 @@ export function validateConfig(config: FrameworkConfig): void {
       `doit faire au moins ${MIN_SECRET_LENGTH} caractères`,
     );
   }
-  // Vérification que jwtTtlSeconds est un entier strictement positif
   check(
     isPositiveInteger(auth.jwtTtlSeconds),
     "auth.jwtTtlSeconds",
     "doit être un entier strictement positif",
   );
-  // Vérification que bcryptCost est un entier entre 4 et 31
   check(
     isIntegerBetween(auth.bcryptCost, 4, 31),
     "auth.bcryptCost",
     "doit être un entier entre 4 et 31",
   );
 
-  // CORS
-  // Vérification que si CORS est activé, il y a au moins une origine
   check(
     !cors.enabled || cors.origins.length > 0,
     "cors.origins",
@@ -125,8 +125,6 @@ export function validateConfig(config: FrameworkConfig): void {
     );
   });
 
-  // Uploads
-  // Vérification que le répertoire d'uploads est non vide, que la taille max est un entier strictement positif et qu'il y a au moins un type MIME autorisé
   check(uploads.dir !== "", "uploads.dir", "est vide");
   check(
     isPositiveInteger(uploads.maxBytes),
@@ -142,8 +140,6 @@ export function validateConfig(config: FrameworkConfig): void {
     );
   });
 
-  // Security header
-  // Vérification que les noms d'en-têtes sont valides et que les valeurs ne contiennent pas de retour à la ligne
   for (const [name, value] of Object.entries(securityHeaders)) {
     check(
       HEADER_NAME.test(name),
@@ -157,8 +153,6 @@ export function validateConfig(config: FrameworkConfig): void {
     );
   }
 
-  // Rate limit
-  // Vérification que max et windowMs sont des entiers strictement positifs
   check(
     isPositiveInteger(rateLimit.max),
     "rateLimit.max",
@@ -170,8 +164,6 @@ export function validateConfig(config: FrameworkConfig): void {
     "doit être un entier strictement positif",
   );
 
-  // API
-  // Vérification que defaultVersion est de la forme v1, v2…
   check(
     API_VERSION.test(api.defaultVersion),
     "api.defaultVersion",

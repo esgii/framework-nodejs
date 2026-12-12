@@ -1,11 +1,13 @@
 import { createValidator, fail, ok, type Validator } from "./schema.ts";
 
 export interface BooleanOptions {
-    /** Accepte aussi les chaînes "true" et "false", pour les paramètres de requête comme ?published=true. */
     coerce?: boolean;
 }
 
-/** Valide un booléen. */
+/**
+ * Crée un validateur de booléen.
+ * Utilisée par : v.boolean (validation/index.ts).
+ */
 export function boolean(options: BooleanOptions = {}): Validator<boolean> {
     return createValidator((input) => {
         if (typeof input === "boolean") {
@@ -18,15 +20,17 @@ export function boolean(options: BooleanOptions = {}): Validator<boolean> {
     });
 }
 
-/** Type guard : indique à TypeScript que l'entrée fait partie des valeurs autorisées, sans cast. */
+/**
+ * Vrai si l'entrée fait partie des valeurs autorisées.
+ * Utilisée par : enumOf (validation/primitives.ts).
+ */
 function isOneOf<T extends readonly string[]>(values: T, input: unknown): input is T[number] {
     return values.some((value) => value === input);
 }
 
 /**
- * Valide une valeur parmi une liste fixe. Le type de sortie est l'union des valeurs :
- * enumOf(["public", "private"]) donne "public" | "private", et non string.
- * « const T » garde les valeurs exactes sans avoir à écrire « as const ».
+ * Crée un validateur qui n'accepte qu'une valeur parmi une liste fixe.
+ * Utilisée par : v.enum (validation/index.ts).
  */
 export function enumOf<const T extends readonly string[]>(values: T): Validator<T[number]> {
     return createValidator((input) =>

@@ -12,14 +12,6 @@ import {
 } from "@carnet/framework";
 import type { ListJourneysQuery } from "../schemas.js";
 
-/**
- * Les requêtes SQL des carnets, écrites avec le Query Builder du framework.
- * Aucune notion HTTP ici : on reçoit des filtres déjà validés, on renvoie des objets typés.
- */
-
-// ─── Décodage des lignes ──────────────────────────────────────────────────
-
-/** Une date avec heure (timestamptz) : le driver pg la transforme en objet Date. */
 const date = createValidator<Date>((input) =>
   input instanceof Date
     ? { ok: true, value: input }
@@ -29,13 +21,12 @@ const date = createValidator<Date>((input) =>
       },
 );
 
-/** "5" → "05". */
+/**
+ * Complète un nombre à deux chiffres (5 → "05").
+ * Utilisée par : le validateur day (queries/journeys.ts).
+ */
 const pad = (n: number): string => String(n).padStart(2, "0");
 
-/**
- * Un jour sans heure (colonne date). pg le lit comme une Date à minuit, heure locale :
- * on le remet en "2026-05-01", sinon le JSON afficherait "2026-04-30T22:00:00.000Z".
- */
 const day = createValidator<string>((input) =>
   input instanceof Date
     ? {
@@ -49,8 +40,8 @@ const day = createValidator<string>((input) =>
 );
 
 /**
- * Vérifie une ligne avec un schéma (QB-09). Une ligne qui ne correspond pas :
- * le code et la base ne sont pas d'accord, c'est un bug (500), jamais la faute du client.
+ * Vérifie une ligne de la base avec un schéma, sinon erreur 500.
+ * Utilisée par : findJourneyDetail (queries/journeys.ts).
  */
 function decode<T>(schema: Schema<T>, row: unknown): T {
   const result = schema.parse(row);
@@ -58,7 +49,6 @@ function decode<T>(schema: Schema<T>, row: unknown): T {
   return result.value;
 }
 
-/** Les champs d'un carnet et de son auteur, communs à la liste et au détail. */
 const journeyFields = {
   id: v.number({ int: true }),
   title: v.string(),
@@ -70,11 +60,9 @@ const journeyFields = {
   author_name: v.string(),
 };
 
-/** Un carnet seul (détail v2). */
 const journeyRow = v.object(journeyFields);
 export type JourneyRow = Infer<typeof journeyRow>;
 
-/** Un carnet avec ses compteurs (liste, détail v1). */
 const journeyListRow = v.object({
   ...journeyFields,
   step_count: v.number({ int: true }),
@@ -82,7 +70,6 @@ const journeyListRow = v.object({
 });
 export type JourneyListRow = Infer<typeof journeyListRow>;
 
-/** Une étape. Les colonnes sont renommées step_* pour ne pas se mélanger avec celles du carnet. */
 const stepRow = v.object({
   step_id: v.number({ int: true }),
   step_title: v.string(),
@@ -102,7 +89,6 @@ const STEP_COLUMNS: readonly Column[] = [
   ["s.date", "step_date"],
 ];
 
-/** Un commentaire et son auteur (aussi utilisé par les routes des commentaires, APP-27 et APP-28). */
 export const commentRow = v.object({
   comment_id: v.number({ int: true }),
   comment_content: v.string(),
@@ -120,15 +106,11 @@ export const COMMENT_COLUMNS: readonly Column[] = [
   ["cu.display_name", "comment_author_name"],
 ];
 
-/** Juste les identifiants : après un LEFT JOIN, ils sont null quand il n'y a ni étape ni commentaire. */
 const joinedIds = v.object({
   step_id: v.number({ int: true }).nullable(),
   comment_id: v.number({ int: true }).nullable(),
 });
 
-// ─── Requêtes communes ────────────────────────────────────────────────────
-
-/** Clé de tri envoyée par le client → colonne écrite dans le code (QB-02). */
 const SORTS: SortMap = {
   created: "j.created_at",
   steps: "step_count",
@@ -136,13 +118,8 @@ const SORTS: SortMap = {
 };
 
 /**
- * Chaque carnet avec son auteur, son nombre d'étapes et de commentaires.
- * Elle lit tout ce dont la liste v1, la liste v2 et le détail v1 ont besoin.
- *
- * Deux LEFT JOIN : un carnet sans étape ni commentaire reste là (compteurs à 0).
- * COUNT(DISTINCT) : sans lui, 3 étapes × 2 commentaires = 6 lignes, donc 6 étapes comptées.
- * GROUP BY j.id, u.id : une ligne par carnet. PostgreSQL accepte les autres colonnes de j et de u
- * parce que j.id et u.id sont leurs clés primaires.
+ * Construit la requête des carnets avec leur auteur et leurs nombres d'étapes et de commentaires.
+ * Utilisée par : listJourneys, findJourney (queries/journeys.ts).
  */
 function baseQuery(): SelectQuery {
   return (
@@ -158,7 +135,6 @@ function baseQuery(): SelectQuery {
       .select(["u.id", "author_id"], ["u.display_name", "author_name"])
       .countDistinct("s.id", "step_count")
       .countDistinct("c.id", "comment_count")
-      // INNER JOIN : un carnet a toujours un auteur (author_id NOT NULL).
       .join("users", "u", "u.id", "j.author_id")
       .leftJoin("steps", "s", "s.journey_id", "j.id")
       .leftJoin("visible_comments", "c", "c.journey_id", "j.id")
@@ -167,14 +143,13 @@ function baseQuery(): SelectQuery {
 }
 
 /**
- * Qui voit quoi : tout le monde voit les carnets publics ;
- * une personne connectée voit en plus ses propres carnets privés.
+ * Limite la requête aux carnets publics, plus ceux de la personne connectée.
+ * Utilisée par : listJourneys, findJourney, isReadable, findJourneyDetail (queries/journeys.ts).
  */
 function readableBy(query: SelectQuery, viewerId: number | null): SelectQuery {
   if (viewerId === null) {
     return query.where("j.visibility", "=", "public");
   }
-  // Entre parenthèses : (public OU à moi) ET les autres conditions.
   return query.whereGroup((g) =>
     g
       .where("j.visibility", "=", "public")
@@ -182,12 +157,9 @@ function readableBy(query: SelectQuery, viewerId: number | null): SelectQuery {
   );
 }
 
-// ─── Liste (APP-20, APP-21) ───────────────────────────────────────────────
-
-/** Une page de carnets et le nombre total de carnets qui correspondent aux filtres. */
 export type JourneyPage = Page<JourneyListRow>;
 
-/** Liste paginée des carnets lisibles par `viewerId`, avec filtres, recherche et tri (APP-20). */
+/** Utilisée par : listJourneysV1, listJourneysV2 (controllers/journeys.ts). */
 export async function listJourneys(
   db: DbHandle,
   filters: ListJourneysQuery,
@@ -202,13 +174,10 @@ export async function listJourneys(
   if (filters.q !== undefined)
     query = query.whereSearch(["j.title", "j.summary"], filters.q);
 
-  // Tri demandé, puis l'id : deux carnets à égalité gardent toujours le même ordre,
-  // sinon un carnet pourrait apparaître sur deux pages ou sur aucune.
   query = query
     .sortBy(filters.sort, SORTS, filters.direction)
     .orderBy("j.id", filters.direction);
 
-  // paginate() passe chaque ligne par le schéma (QB-09) : la page est déjà typée.
   return query.paginate(
     db,
     { size: filters.size, offset: filters.offset },
@@ -216,25 +185,20 @@ export async function listJourneys(
   );
 }
 
-/** Une ligne de la requête des tags. */
 const tagRow = v.object({
   journey_id: v.number({ int: true }),
   name: v.string(),
 });
 
 /**
- * Les tags de plusieurs carnets en une seule requête : id du carnet → noms des tags, triés.
- *
- * Pourquoi pas dans la requête principale ? Joindre les tags multiplierait encore les lignes
- * (étapes × commentaires × tags). Une 2e requête pour toute la page reste simple :
- * WHERE journey_id IN (3, 1, 2), et jamais une requête par carnet.
+ * Renvoie les tags de plusieurs carnets en une seule requête (id du carnet → noms triés).
+ * Utilisée par : listJourneysV2 (controllers/journeys.ts).
  */
 export async function tagsByJourney(
   db: DbHandle,
   journeyIds: readonly number[],
 ): Promise<Map<number, string[]>> {
   const tags = new Map<number, string[]>();
-  // Page vide : rien à chercher, pas de requête.
   if (journeyIds.length === 0) return tags;
 
   const rows = await from("journey_tags", "jt")
@@ -252,11 +216,9 @@ export async function tagsByJourney(
   return tags;
 }
 
-// ─── Détail v1 (APP-23) ───────────────────────────────────────────────────
-
 /**
- * Un carnet lisible par `viewerId`, avec son auteur et ses compteurs ; null s'il n'existe pas
- * OU s'il est privé et appartient à quelqu'un d'autre : les deux cas sont volontairement confondus.
+ * Renvoie un carnet lisible avec son auteur et ses compteurs, ou null.
+ * Utilisée par : showJourneyV1 (controllers/journeys.ts).
  */
 export function findJourney(
   db: DbHandle,
@@ -268,11 +230,7 @@ export function findJourney(
     .first(db, journeyListRow);
 }
 
-/**
- * Vrai si `viewerId` peut lire ce carnet (public, ou à elle) ; faux s'il n'existe pas ou s'il est
- * privé et à quelqu'un d'autre. Plus légère que findJourney : ni jointure ni compteur.
- * Utilisée avant de commenter ou de lister les commentaires (APP-27, APP-28).
- */
+/** Utilisée par : createComment, listJourneyComments, streamJourneyActivity (comments/controllers.ts). */
 export async function isReadable(
   db: DbHandle,
   journeyId: number,
@@ -284,7 +242,10 @@ export async function isReadable(
   return row !== null;
 }
 
-/** Les étapes d'un carnet, dans l'ordre de leur position (puis l'id, en cas d'égalité). */
+/**
+ * Renvoie les étapes d'un carnet, triées par position.
+ * Utilisée par : showJourneyV1 (controllers/journeys.ts).
+ */
 export function stepsOf(db: DbHandle, journeyId: number): Promise<StepRow[]> {
   return from("steps", "s")
     .select(...STEP_COLUMNS)
@@ -294,9 +255,6 @@ export function stepsOf(db: DbHandle, journeyId: number): Promise<StepRow[]> {
     .all(db, stepRow);
 }
 
-// ─── Détail v2 (APP-23) : tout en un seul aller-retour ─────────────────────
-
-/** Un carnet avec ses étapes et ses commentaires. */
 export interface JourneyDetail {
   readonly journey: JourneyRow;
   readonly steps: StepRow[];
@@ -304,14 +262,8 @@ export interface JourneyDetail {
 }
 
 /**
- * Le carnet, son auteur, ses étapes et ses commentaires en UNE seule requête SQL (§ 3.3).
- *
- * La requête renvoie une ligne par couple (étape, commentaire) : 3 étapes × 2 commentaires = 6 lignes,
- * chacune répétant le carnet. On reconstruit ensuite les listes en gardant chaque étape
- * et chaque commentaire une seule fois (par son id).
- *
- * Le tri des lignes donne directement le bon ordre : étapes par position, commentaires
- * du plus ancien au plus récent. ASC place les NULL (pas d'étape, pas de commentaire) à la fin.
+ * Renvoie un carnet avec ses étapes et ses commentaires en une seule requête SQL, ou null.
+ * Utilisée par : showJourneyV2 (controllers/journeys.ts).
  */
 export async function findJourneyDetail(
   db: DbHandle,
@@ -333,7 +285,6 @@ export async function findJourneyDetail(
     .join("users", "u", "u.id", "j.author_id")
     .leftJoin("steps", "s", "s.journey_id", "j.id")
     .leftJoin("visible_comments", "c", "c.journey_id", "j.id")
-    // Une 2e jointure sur users, sous un autre alias : l'auteur de chaque commentaire.
     .leftJoin("users", "cu", "cu.id", "c.author_id");
 
   const rows = await readableBy(query, viewerId)
@@ -342,7 +293,6 @@ export async function findJourneyDetail(
     .orderBy("s.id")
     .orderBy("c.created_at")
     .orderBy("c.id")
-    // Les lignes restent « unknown » : chaque morceau est vérifié ci-dessous avec son schéma.
     .all(db, (row: unknown) => row);
 
   const [first] = rows;
@@ -352,7 +302,6 @@ export async function findJourneyDetail(
   const comments = new Map<number, CommentRow>();
   for (const row of rows) {
     const ids = decode(joinedIds, row);
-    // Une Map garde l'ordre d'insertion : le premier passage d'une étape fixe sa place.
     if (ids.step_id !== null && !steps.has(ids.step_id)) {
       steps.set(ids.step_id, decode(stepRow, row));
     }

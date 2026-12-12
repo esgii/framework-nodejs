@@ -3,23 +3,15 @@ import { RouteError } from "./errors.js";
 import { getGroupStack, type GroupContext } from "./registry.js";
 import { assertVersion } from "./version.js";
 
-/** Options de Route.group : toutes facultatives. */
 export interface GroupOptions {
-  /** Préfixe de chemin, ex. '/journeys' ou '/{journeyId}/steps'. */
   prefix?: string;
-  /** Middlewares appliqués à toutes les routes du groupe. */
   middleware?: readonly Middleware[];
-  /** Préfixe de nom, ex. 'journeys.' (le point fait partie du préfixe). */
   name?: string;
 }
 
 /**
- * Assemble des morceaux de chemin en un chemin propre :
- * un seul '/' entre les segments, un '/' au début, aucun à la fin.
- *
- *   joinPaths('/api/', '/users')      → '/api/users'
- *   joinPaths('/journeys', '/')       → '/journeys'
- *   joinPaths('', '/')                → '/'
+ * Assemble des morceaux de chemin avec un seul « / » entre chaque, un au début et aucun à la fin.
+ * Utilisée par : register (router/route.ts).
  */
 export function joinPaths(...parts: readonly string[]): string {
   const segments = parts
@@ -29,12 +21,8 @@ export function joinPaths(...parts: readonly string[]): string {
 }
 
 /**
- * Déclare un groupe de routes. Les groupes s'imbriquent : préfixes de chemin et
- * de nom sont concaténés, middlewares empilés du plus externe au plus interne.
- *
- *   Route.group({ prefix: '/journeys', middleware: [auth], name: 'journeys.' }, () => {
- *     Route.get('/', list).name('index');   // GET /journeys → journeys.index
- *   });
+ * Déclare un groupe de routes qui partagent un préfixe de chemin, un préfixe de nom et des middlewares.
+ * Utilisée par : Route.group (router/route.ts), registerRoutes (apps/api/src/routes.ts).
  */
 export function group(options: GroupOptions, callback: () => unknown): void {
   withGroup(
@@ -49,13 +37,8 @@ export function group(options: GroupOptions, callback: () => unknown): void {
 }
 
 /**
- * Déclare des routes dans une version. Marche comme un groupe sans préfixe :
- * la version est ajoutée devant le chemin quand on cherche la route (VER-01).
- *
- *   Route.get('/journeys', listV1);           // GET /v1/journeys (version par défaut)
- *   Route.version('v2', () => {
- *     Route.get('/journeys', listV2);         // GET /v2/journeys
- *   });
+ * Déclare des routes dans une version d'API (v2…).
+ * Utilisée par : Route.version (router/route.ts), registerRoutes (apps/api/src/routes.ts).
  */
 export function version(name: string, callback: () => unknown): void {
   assertVersion(name);
@@ -65,22 +48,21 @@ export function version(name: string, callback: () => unknown): void {
   );
 }
 
-/** Empile le contexte du groupe le temps du callback, puis le dépile toujours. */
+/**
+ * Empile le contexte d'un groupe pendant son callback, puis le dépile toujours.
+ * Utilisée par : group, version (router/group.ts).
+ */
 function withGroup(context: GroupContext, callback: () => unknown): void {
   const stack = getGroupStack();
   stack.push(context);
   try {
     const result = callback();
-    // Un callback async rendrait la main à son premier await : les routes
-    // déclarées ensuite seraient enregistrées hors du groupe, sans erreur.
     if (result instanceof Promise) {
       throw new RouteError(
         "Route.group : le callback doit être synchrone (pas de async ni de Promise).",
       );
     }
   } finally {
-    // Toujours dépiler, même si le callback lève : sinon toutes les routes
-    // déclarées ensuite hériteraient de ce groupe.
     stack.pop();
   }
 }

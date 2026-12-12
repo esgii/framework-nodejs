@@ -5,16 +5,11 @@ import type { Context, Controller, HttpResponse } from "../types.ts";
 import type { WebSocketConnection } from "./connection.ts";
 import { acceptKey } from "./frame.ts";
 
-/**
- * Le contrôleur d'une route WebSocket : appelé une fois, juste après la poignée de main,
- * avec le contexte (params, user rempli par authenticate, db…) et la connexion ouverte.
- */
 export type WebSocketHandler<P = Record<string, string>> = (
   ctx: Context<P>,
   socket: WebSocketConnection,
 ) => void | Promise<void>;
 
-/** Même astuce que RouteController (types.ts) : accepte un WebSocketHandler<{ journeyId: string }>. */
 type StoredHandler = {
   bivarianceHack(
     ctx: Context,
@@ -22,21 +17,11 @@ type StoredHandler = {
   ): void | Promise<void>;
 }["bivarianceHack"];
 
-/** Le contrôleur HTTP d'une route WebSocket → son contrôleur WebSocket. */
 const handlers = new WeakMap<object, StoredHandler>();
 
 /**
- * Transforme un contrôleur WebSocket en contrôleur de route ordinaire (BON-02, § 4.2) :
- *
- *   Route.get("/journeys/{journeyId}/live", websocket(({ params }, socket) => { ... }), {
- *       middleware: [authenticate(secret, { queryParam: "token" })],
- *   });
- *
- * La route vit dans le registre comme les autres : même groupes, mêmes noms, même versions,
- * mêmes middlewares. Le kernel reconnaît une demande de connexion WebSocket (en-tête Upgrade)
- * et retrouve le contrôleur WebSocket grâce à cette table.
- *
- * Une simple requête HTTP sur cette route (sans Upgrade) reçoit 426 Upgrade Required.
+ * Transforme un contrôleur WebSocket en contrôleur de route ordinaire, reconnu par le kernel.
+ * Utilisée par : liveJourney (apps/api/src/controllers/live.ts).
  */
 export function websocket<
   P extends Record<string, string> = Record<string, string>,
@@ -56,7 +41,10 @@ export function websocket<
   return controller;
 }
 
-/** Le contrôleur WebSocket d'une route, ou undefined si c'est une route HTTP ordinaire. */
+/**
+ * Renvoie le contrôleur WebSocket d'une route, ou undefined pour une route HTTP ordinaire.
+ * Utilisée par : handleUpgrade (core/kernel.ts).
+ */
 export function websocketHandler(
   controller: object,
 ): StoredHandler | undefined {
@@ -64,8 +52,8 @@ export function websocketHandler(
 }
 
 /**
- * Vérifie la demande de poignée de main (§ 4.2.1) et rend la clé du client.
- * 400 si ce n'est pas une demande WebSocket version 13 complète.
+ * Vérifie la demande de poignée de main WebSocket (400 sinon) et renvoie la clé du client.
+ * Utilisée par : handleUpgrade (core/kernel.ts).
  */
 export function handshakeKey(req: IncomingMessage): string {
   const key = req.headers["sec-websocket-key"];
@@ -79,7 +67,10 @@ export function handshakeKey(req: IncomingMessage): string {
   return key;
 }
 
-/** Accepte la connexion : « 101 Switching Protocols ». Après ces octets, on ne parle plus HTTP. */
+/**
+ * Accepte la connexion en envoyant « 101 Switching Protocols ».
+ * Utilisée par : handleUpgrade (core/kernel.ts).
+ */
 export function writeHandshake(socket: Duplex, key: string): void {
   socket.write(
     [
@@ -94,8 +85,8 @@ export function writeHandshake(socket: Duplex, key: string): void {
 }
 
 /**
- * Refuse la connexion avec une vraie réponse HTTP (401, 403, 404…), au format d'erreur unique,
- * puis ferme le TCP. Le socket n'est pas un ServerResponse : la réponse est écrite à la main.
+ * Refuse la connexion avec une vraie réponse HTTP d'erreur, puis ferme le TCP.
+ * Utilisée par : handleUpgrade (core/kernel.ts).
  */
 export function writeRefusal(socket: Duplex, response: HttpResponse): void {
   const body = JSON.stringify(response.body);
@@ -114,8 +105,8 @@ export function writeRefusal(socket: Duplex, response: HttpResponse): void {
 }
 
 /**
- * Un socket remis par l'événement « upgrade » n'a plus d'écouteur « error » :
- * sans celui-ci, une coupure réseau ferait planter tout le processus.
+ * Ajoute un écouteur « error » au socket, pour qu'une coupure réseau ne fasse pas planter le processus.
+ * Utilisée par : l'événement « upgrade » du serveur dans createKernel (core/kernel.ts).
  */
 export function guard(socket: Duplex): void {
   socket.on("error", () => socket.destroy());

@@ -21,13 +21,11 @@ import { findOwnedJourney, parseId } from "./ownership.js";
 import { journeyRoom, type Activity } from "../activity.js";
 import { fileUrl } from "../files.js";
 
-/** Place laissée aux champs texte du formulaire, en plus de la photo (voir journeys.ts). */
 const FORM_FIELDS_BYTES = 64 * 1024;
 
-/** Le nom du champ du formulaire qui porte la photo de l'étape. */
 const PHOTO_FIELD = "photo";
 
-/** Les identifiants des étapes d'un carnet, dans l'ordre d'affichage. */
+/** Utilisée par : createStep, moveStep (controllers/steps.ts). */
 async function orderedStepIds(
   db: DbHandle,
   journeyId: number,
@@ -42,9 +40,8 @@ async function orderedStepIds(
 }
 
 /**
- * Donne aux étapes les positions 1, 2, 3… dans l'ordre de `ids`.
- * Seules les étapes dont la position change sont mises à jour.
- * À appeler dans une transaction : si une mise à jour échoue, aucune n'est gardée.
+ * Renumérote les étapes 1, 2, 3… dans l'ordre donné, en ne mettant à jour que celles qui changent.
+ * Utilisée par : createStep, moveStep (controllers/steps.ts).
  */
 export async function renumberSteps(
   trx: DbHandle,
@@ -59,25 +56,13 @@ export async function renumberSteps(
   }
 }
 
-/**
- * APP-25 : POST /journeys/{journeyId}/steps, en multipart/form-data (§ 3.2).
- * Champs texte : title, description, position, date (schéma createStepBody). Fichier facultatif : photo.
- *
- * 1. le carnet doit appartenir à l'utilisateur du jeton, sinon 404 (findOwnedJourney) ;
- * 2. lire et valider le formulaire (415, 413, 422), AVANT d'écrire la photo ;
- * 3. ranger la photo sous un nom généré (FIL-02) ;
- * 4. dans une transaction : insérer l'étape à sa position et décaler les suivantes.
- *
- * Les positions restent toujours 1, 2, 3… sans trou : une position trop grande (10 pour
- * un carnet de 3 étapes) place l'étape à la fin, en 4.
- */
+/** Utilisée par : la route POST /journeys/{journeyId}/steps (routes.ts). */
 export function createStep(
   uploads: UploadsConfig,
   activity: Activity,
 ): Controller<{ journeyId: string }> {
   return async ({ req, user, db, params }) => {
     if (user === null) throw new UnauthorizedError();
-    // Vérifiée en premier : on ne lit pas le formulaire d'une personne qui n'a pas le droit d'écrire ici.
     const journeyId = await findOwnedJourney(db, params.journeyId, user);
 
     const form = await readMultipart(req, uploads.maxBytes + FORM_FIELDS_BYTES);
@@ -95,7 +80,6 @@ export function createStep(
     const step = await transaction(db, async (trx) => {
       const ids = await orderedStepIds(trx, journeyId);
       const current = new Map(ids.map((stepId, index) => [stepId, index + 1]));
-      // Entre 1 et « juste après la dernière » : jamais de trou dans la numérotation.
       const position = Math.min(fields.value.position, ids.length + 1);
 
       const { rows } = await insert("steps", {
@@ -110,7 +94,6 @@ export function createStep(
         .run(trx);
       const stepId = Number(rows[0]?.["id"]);
 
-      // La nouvelle étape prend sa place ; celles d'après descendent d'un cran.
       const reordered = [...ids];
       reordered.splice(position - 1, 0, stepId);
       await renumberSteps(
@@ -130,7 +113,6 @@ export function createStep(
       };
     });
 
-    // BON-01 : les lecteurs du carnet voient la nouvelle étape en direct, une fois la transaction validée.
     activity.publish(journeyRoom(journeyId), {
       event: "step.created",
       data: step,
@@ -139,19 +121,7 @@ export function createStep(
   };
 }
 
-/**
- * APP-26 : PATCH /journeys/{journeyId}/steps/{stepId}/position, corps JSON { position } (§ 3.2).
- * Le corps est validé par le kernel avec moveStepBody (422) avant d'arriver ici.
- *
- * 1. le carnet doit appartenir à l'utilisateur du jeton, sinon 404 ;
- * 2. dans une transaction (QB-08) : sortir l'étape de la liste, la remettre à sa nouvelle
- *    place, puis renuméroter 1, 2, 3… Les étapes entre l'ancienne et la nouvelle place
- *    se décalent d'un cran ; les autres ne bougent pas.
- *
- * Une étape d'un autre carnet, ou inexistante : 404. Position trop grande : la dernière place.
- * Pourquoi une transaction : si une mise à jour échoue au milieu, aucune position n'est gardée,
- * donc jamais deux étapes à la même place ni de trou.
- */
+/** Utilisée par : la route PATCH /journeys/{journeyId}/steps/{stepId}/position (routes.ts). */
 export const moveStep: Controller<
   { journeyId: string; stepId: string },
   MoveStepBody
@@ -162,12 +132,10 @@ export const moveStep: Controller<
 
   const position = await transaction(db, async (trx) => {
     const ids = await orderedStepIds(trx, journeyId);
-    // L'étape doit faire partie de CE carnet : une étape d'un autre carnet est « introuvable ».
     if (stepId === null || !ids.includes(stepId))
       throw new NotFoundError("Step not found");
     const current = new Map(ids.map((id, index) => [id, index + 1]));
 
-    // Entre 1 et la dernière place (l'étape fait déjà partie des ids).
     const target = Math.min(body.position, ids.length);
     const reordered = ids.filter((id) => id !== stepId);
     reordered.splice(target - 1, 0, stepId);
