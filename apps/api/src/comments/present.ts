@@ -1,5 +1,5 @@
 import { escapeHtml } from "@carnet/framework";
-import type { CommentRow } from "../journeys/queries.js";
+import type { CommentRow } from "../queries/journeys.js";
 
 /**
  * Un commentaire, tel que le client le reçoit (§ 3.2).

@@ -19,6 +19,10 @@ import { login, register } from "./controllers/auth.js";
 import {
   createJourney,
   deleteJourney,
+  listJourneysV1,
+  listJourneysV2,
+  showJourneyV1,
+  showJourneyV2,
   updateJourney,
 } from "./controllers/journeys.js";
 import { createStep, moveStep } from "./controllers/steps.js";
@@ -29,12 +33,6 @@ import {
   updateProfile,
   uploadAvatar,
 } from "./controllers/users.js";
-import {
-  listJourneysV1,
-  listJourneysV2,
-  showJourneyV1,
-  showJourneyV2,
-} from "./journeys/controllers.js";
 import { createComment, deleteComment, listJourneyComments, streamJourneyActivity } from "./comments/controllers.js";
 import type { Activity } from "./activity.js";
 import type { Metrics } from "./metrics.js";
