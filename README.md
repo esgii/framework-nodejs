@@ -194,6 +194,19 @@ Le projet n'a droit qu'à une liste fermée de dépendances npm : `typescript`, 
 
 `scripts/check-deps.ts` lit le `package.json` racine et celui de chaque workspace, liste tous les paquets hors liste, puis s'arrête avec le code 1 s'il en a trouvé. La CI le lance sur chaque PR. Pour autoriser un nouveau paquet, il faut l'accord du formateur, puis l'ajouter à la liste dans ce script.
 
+## Directive de suppression d'erreur
+
+Le dépôt contient **une seule** directive de suppression d'erreur TypeScript, dans un test : le `// @ts-expect-error` de `packages/framework/test/http/validate.test.ts` (test « refuse à la compilation un contrôleur qui attend un autre corps »). Aucun `@ts-ignore` ni `@ts-nocheck` n'est utilisé.
+
+**Ce que le test vérifie.** Quand une route déclare un schéma de corps, le contrôleur reçoit le type que ce schéma produit (`{ title, visibility }`). Le test déclare un contrôleur qui attend un autre corps (`{ price: number }`) et vérifie que `Route.post(...)` **refuse de compiler** cette association. C'est une garantie du framework : un contrôleur ne peut pas lire un champ que la validation n'a pas vérifié.
+
+**Pourquoi une directive.** Une erreur de compilation ne se teste pas avec `expect` : il faut écrire le code faux et vérifier que TypeScript le rejette. `@ts-expect-error` fait exactement cela, et il est plus strict que `@ts-ignore` :
+
+- la ligne fautive produit bien une erreur : la directive l'attend, `npm run typecheck` passe ;
+- si un changement du framework faisait accepter ce contrôleur, la ligne ne produirait plus d'erreur et la directive deviendrait **elle-même** une erreur (« Unused '@ts-expect-error' directive ») : `npm run typecheck` échouerait, donc la CI aussi.
+
+La directive ne cache donc aucun défaut de typage du code livré : elle transforme une garantie de type en test qui échoue si la garantie disparaît. Elle ne concerne qu'un fichier de test, qui n'entre pas dans le build de production.
+
 ## Build de production
 
 `rolldown.config.ts` part de `apps/api/src/main.ts` et produit un seul fichier ESM, `dist/main.js`, avec sa sourcemap.
