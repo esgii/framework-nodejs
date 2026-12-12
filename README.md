@@ -7,11 +7,32 @@ API de carnets de voyage, construite sur un framework HTTP maison (`packages/fra
 | Commande             | Rôle                                                                   |
 | -------------------- | ---------------------------------------------------------------------- |
 | `npm run dev`        | Lance l'API en développement (tsx watch, lit `.env`)                   |
+| `npm run cli`        | Lance l'API avec l'interface en ligne de commande (bonus BON-04)       |
 | `npm run typecheck`  | Vérifie les types de tout le monorepo                                  |
 | `npm test`           | Lance les tests avec le seuil de couverture à 100 %                    |
 | `npm run build`      | Construit le bundle de production dans `dist/`                         |
 | `npm start`          | Lance le bundle (`dist/main.js`), lit `.env` s'il existe               |
 | `npm run check-deps` | Échoue si un `package.json` contient une dépendance hors liste blanche |
+
+## Interface en ligne de commande (bonus)
+
+`npm run cli` démarre l'API comme `npm run dev`, puis lit des commandes au clavier (`node:readline`, § 4.4). Chaque commande affiche « en cours… » puis son résultat.
+
+| Commande         | Effet                                                                      |
+| ---------------- | -------------------------------------------------------------------------- |
+| `start`          | Démarre le serveur (sans effet s'il tourne déjà)                           |
+| `stop`           | Arrête d'écouter ; la base reste ouverte, `start` relance                  |
+| `pause`          | Chaque requête reçoit `503 SERVICE_UNAVAILABLE` au format d'erreur unique  |
+| `resume`         | Sort de la pause                                                           |
+| `port <n>`       | Change le port ; le serveur est relancé dessus s'il tournait               |
+| `host <adresse>` | Change l'adresse d'écoute, même principe                                   |
+| `status`         | Affiche l'état : à l'écoute ou arrêté, en pause ou non, adresse            |
+| `help`           | Liste les commandes                                                        |
+| `exit`           | Arrêt complet (serveur et base), comme Ctrl+C ou Ctrl+D                    |
+
+Démo rapide, dans un second terminal : `curl -i localhost:3000/v1/status` après `pause` (503), puis après `resume` (200), puis après `port 4000` (`localhost:4000`).
+
+La CLI n'est active qu'avec l'option `--cli` : l'image Docker n'en a pas besoin.
 
 ## Image Docker
 
