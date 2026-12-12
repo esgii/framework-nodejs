@@ -62,7 +62,7 @@ export type {
 export { ConfigError, validateConfig } from "./core/validate-config.js";
 export type { ConfigIssue } from "./core/validate-config.js";
 export { Route } from "./router/route.js";
-export type { RouteBuilder } from "./router/route.js";
+export type { RouteBuilder, TypedRouteOptions } from "./router/route.js";
 export type { GroupOptions } from "./router/group.js";
 export { RouteError } from "./router/errors.js";
 export { url } from "./router/url.js";
@@ -118,6 +118,7 @@ export {
 export { compression } from "./middleware/compression.ts";
 export { isUniqueViolation } from "./db/connection.ts";
 export { signToken } from "./security/token.ts";
+export { ROLES } from "./security/token.ts";
 export type { Role, TokenPayload } from "./security/token.ts";
 
 export { websocket } from "./websocket/upgrade.ts";

@@ -2,9 +2,9 @@ import { UnknownSortKeyError } from "../db/identifiers.ts";
 import type { HttpResponse } from "../types.ts";
 import { BadRequestError, HttpError, InternalError } from "./errors.ts";
 
-export type Environment = "production" | "development";
+type Environment = "production" | "development";
 
-export type ErrorLogger = (entry: Record<string, unknown>) => void;
+type ErrorLogger = (entry: Record<string, unknown>) => void;
 
 /**
  * Transforme n'importe quelle erreur en réponse au format d'erreur unique, sans détails internes en production.

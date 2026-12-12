@@ -17,7 +17,7 @@ export interface Frame {
   readonly payload: Buffer;
 }
 
-export interface ProtocolFailure {
+interface ProtocolFailure {
   readonly code: number;
   readonly reason: string;
 }

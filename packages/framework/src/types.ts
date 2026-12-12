@@ -1,8 +1,6 @@
 import type { IncomingHttpHeaders, IncomingMessage } from "node:http";
 import type { DbHandle } from "./db/handle.ts";
 
-export type QueryParams = URLSearchParams;
-
 export interface HttpResponse {
   status: number;
   headers: Record<string, string>;
@@ -36,7 +34,7 @@ export interface ResolvedRoute {
 export interface Context<P = Record<string, string>, B = unknown> {
   readonly req: IncomingMessage;
   readonly params: P;
-  readonly query: QueryParams;
+  readonly query: URLSearchParams;
   readonly headers: IncomingHttpHeaders;
   readonly body: B;
   readonly ip: string;
