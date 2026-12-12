@@ -44,7 +44,7 @@ async function orderedStepIds(
  * Renumérote les étapes 1, 2, 3… dans l'ordre donné, en ne mettant à jour que celles qui changent.
  * Utilisée par : createStep, moveStep (controllers/steps.ts).
  */
-export async function renumberSteps(
+async function renumberSteps(
   trx: DbHandle,
   ids: readonly number[],
   current: ReadonlyMap<number, number>,
