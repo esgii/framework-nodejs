@@ -31,6 +31,7 @@ import {
   type JourneyRow,
   type StepRow,
 } from "../queries/journeys.js";
+import { parseId } from "./ids.js";
 import { findOwnedJourney } from "./ownership.js";
 import { fileUrl } from "../files.js";
 import { readPageQuery } from "../pagination.js";
@@ -95,20 +96,7 @@ export async function listJourneysV2(ctx: Context): Promise<HttpResponse> {
 
 type JourneyParams = { journeyId: string };
 
-const MAX_INTEGER = 2_147_483_647;
-
-/**
- * Lit l'id du carnet dans le chemin, ou 404 s'il est invalide ou trop grand pour PostgreSQL.
- * Utilisée par : showJourneyV1, showJourneyV2 (controllers/journeys.ts), createComment, listJourneyComments, deleteComment, streamJourneyActivity (comments/controllers.ts).
- */
-export function readJourneyId(raw: string): number {
-  if (!/^[1-9][0-9]*$/.test(raw)) throw journeyNotFound();
-  const id = Number(raw);
-  if (id > MAX_INTEGER) throw journeyNotFound();
-  return id;
-}
-
-/** Utilisée par : readJourneyId, showJourneyV1, showJourneyV2 (controllers/journeys.ts), createComment, listJourneyComments, streamJourneyActivity (comments/controllers.ts). */
+/** Utilisée par : showJourneyV1, showJourneyV2 (controllers/journeys.ts), createComment, listJourneyComments, deleteComment, streamJourneyActivity (comments/controllers.ts). */
 export function journeyNotFound(): NotFoundError {
   return new NotFoundError("Journey not found");
 }
@@ -149,7 +137,8 @@ function toDetail(journey: JourneyRow, steps: StepRow[]) {
 export async function showJourneyV1(
   ctx: Context<JourneyParams>,
 ): Promise<HttpResponse> {
-  const id = readJourneyId(ctx.params.journeyId);
+  const id = parseId(ctx.params.journeyId);
+  if (id === null) throw journeyNotFound();
   const journey: JourneyListRow | null = await findJourney(
     ctx.db,
     id,
@@ -168,7 +157,8 @@ export async function showJourneyV1(
 export async function showJourneyV2(
   ctx: Context<JourneyParams>,
 ): Promise<HttpResponse> {
-  const id = readJourneyId(ctx.params.journeyId);
+  const id = parseId(ctx.params.journeyId);
+  if (id === null) throw journeyNotFound();
   const detail = await findJourneyDetail(ctx.db, id, viewerId(ctx));
   if (detail === null) throw journeyNotFound();
 

@@ -17,7 +17,8 @@ import {
   type UploadsConfig,
 } from "@carnet/framework";
 import { createStepBody, type MoveStepBody } from "../schemas.js";
-import { findOwnedJourney, parseId } from "./ownership.js";
+import { parseId } from "./ids.js";
+import { findOwnedJourney } from "./ownership.js";
 import { journeyRoom, type Activity } from "../activity.js";
 import { fileUrl } from "../files.js";
 

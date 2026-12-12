@@ -1,15 +1,5 @@
 import { from, NotFoundError, v, type AuthUser, type DbHandle } from "@carnet/framework";
-
-const id = v.number({ int: true, positive: true, coerce: true });
-
-/**
- * Lit un identifiant du chemin comme un entier positif, ou null s'il est illisible.
- * Utilisée par : findOwnedJourney (controllers/ownership.ts), deleteComment (comments/controllers.ts), canJoinJourney (controllers/live.ts), showAvatar (controllers/users.ts), moveStep (controllers/steps.ts).
- */
-export function parseId(value: string | undefined): number | null {
-    const parsed = id.parse(value);
-    return parsed.ok ? parsed.value : null;
-}
+import { parseId } from "./ids.js";
 
 const journeyOwner = v.object({ id: v.number(), author_id: v.number() });
 

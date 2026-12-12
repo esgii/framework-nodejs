@@ -19,7 +19,7 @@ import {
   type UploadsConfig,
 } from "@carnet/framework";
 import type { UpdateProfileBody } from "../schemas.js";
-import { parseId } from "./ownership.js";
+import { parseId } from "./ids.js";
 import { fileUrl } from "../files.js";
 
 const profileRow = v.object({

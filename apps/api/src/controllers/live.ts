@@ -8,7 +8,7 @@ import {
   type Middleware,
   type Rooms,
 } from "@carnet/framework";
-import { parseId } from "./ownership.js";
+import { parseId } from "./ids.js";
 
 const JOURNEY_ID = "live.journeyId";
 const DISPLAY_NAME = "live.displayName";

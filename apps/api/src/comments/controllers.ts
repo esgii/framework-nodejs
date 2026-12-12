@@ -11,8 +11,8 @@ import {
 import { journeyRoom, type Activity } from "../activity.js";
 import { listCommentsQuery, type CreateCommentBody } from "../schemas.js";
 import { readPageQuery } from "../pagination.js";
-import { journeyNotFound, readJourneyId, viewerId } from "../controllers/journeys.js";
-import { parseId } from "../controllers/ownership.js";
+import { journeyNotFound, viewerId } from "../controllers/journeys.js";
+import { parseId } from "../controllers/ids.js";
 import { isReadable } from "../queries/journeys.js";
 import { findCommentOwners, insertComment, listComments, softDeleteComment } from "./queries.js";
 import { toComment } from "./present.js";
@@ -25,7 +25,8 @@ export function createComment(activity: Activity) {
     const authorId = viewerId(ctx);
     if (authorId === null) throw new UnauthorizedError();
 
-    const journeyId = readJourneyId(ctx.params.journeyId);
+    const journeyId = parseId(ctx.params.journeyId);
+    if (journeyId === null) throw journeyNotFound();
     if (!(await isReadable(ctx.db, journeyId, authorId))) throw journeyNotFound();
 
     const comment = toComment(await insertComment(ctx.db, journeyId, authorId, ctx.body.content));
@@ -38,7 +39,8 @@ export function createComment(activity: Activity) {
 export async function listJourneyComments(
   ctx: Context<JourneyParams>,
 ): Promise<HttpResponse> {
-  const journeyId = readJourneyId(ctx.params.journeyId);
+  const journeyId = parseId(ctx.params.journeyId);
+  if (journeyId === null) throw journeyNotFound();
   if (!(await isReadable(ctx.db, journeyId, viewerId(ctx)))) throw journeyNotFound();
 
   const page = readPageQuery(listCommentsQuery, ctx.query);
@@ -54,7 +56,8 @@ export function deleteComment(activity: Activity) {
     const userId = viewerId(ctx);
     if (userId === null) throw new UnauthorizedError();
 
-    const journeyId = readJourneyId(ctx.params.journeyId);
+    const journeyId = parseId(ctx.params.journeyId);
+    if (journeyId === null) throw journeyNotFound();
     const commentId = parseId(ctx.params.commentId);
     if (commentId === null) throw commentNotFound();
 
@@ -79,7 +82,8 @@ function commentNotFound(): NotFoundError {
  */
 export function streamJourneyActivity(activity: Activity) {
   return async (ctx: Context<JourneyParams>): Promise<HttpResponse> => {
-    const journeyId = readJourneyId(ctx.params.journeyId);
+    const journeyId = parseId(ctx.params.journeyId);
+    if (journeyId === null) throw journeyNotFound();
     if (!(await isReadable(ctx.db, journeyId, viewerId(ctx)))) throw journeyNotFound();
 
     return sse((channel) =>
