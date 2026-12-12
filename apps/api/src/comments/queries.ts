@@ -1,6 +1,6 @@
 import { from, insert, update, v, type DbHandle, type Page } from "@carnet/framework";
 import type { ListCommentsQuery } from "../schemas.js";
-import { COMMENT_COLUMNS, commentRow, type CommentRow } from "../journeys/queries.js";
+import { COMMENT_COLUMNS, commentRow, type CommentRow } from "../queries/journeys.js";
 
 /**
  * Les requêtes SQL des commentaires, écrites avec le Query Builder du framework.

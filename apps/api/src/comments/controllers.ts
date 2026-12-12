@@ -11,9 +11,9 @@ import {
 import { journeyRoom, type Activity } from "../activity.js";
 import { listCommentsQuery, type CreateCommentBody } from "../schemas.js";
 import { readPageQuery } from "../pagination.js";
-import { journeyNotFound, readJourneyId, viewerId } from "../journeys/controllers.js";
+import { journeyNotFound, readJourneyId, viewerId } from "../controllers/journeys.js";
 import { parseId } from "../controllers/ownership.js";
-import { isReadable } from "../journeys/queries.js";
+import { isReadable } from "../queries/journeys.js";
 import { findCommentOwners, insertComment, listComments, softDeleteComment } from "./queries.js";
 import { toComment } from "./present.js";
 
