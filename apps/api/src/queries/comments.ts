@@ -33,7 +33,7 @@ export async function insertComment(
   return comment;
 }
 
-export type CommentPage = Page<CommentRow>;
+type CommentPage = Page<CommentRow>;
 
 /** Utilisée par : listJourneyComments (controllers/comments.ts). */
 export function listComments(

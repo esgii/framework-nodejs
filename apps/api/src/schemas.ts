@@ -31,7 +31,6 @@ export const listUsersQuery = v.object({
   size,
   offset,
 });
-export type ListUsersQuery = Infer<typeof listUsersQuery>;
 
 const title = v.string({ trim: true, min: 1, max: 120 });
 const summary = v.string({ trim: true, max: 2000 });
@@ -42,7 +41,6 @@ export const createJourneyBody = v.object({
   summary: summary.default(""),
   visibility: visibility.default("private"),
 });
-export type CreateJourneyBody = Infer<typeof createJourneyBody>;
 
 export const updateJourneyBody = v.object({
   title: title.optional(),
@@ -68,7 +66,6 @@ export const createStepBody = v.object({
   position: v.number({ int: true, min: 1, coerce: true }),
   date: day.optional(),
 });
-export type CreateStepBody = Infer<typeof createStepBody>;
 
 export const moveStepBody = v.object({
   position: v.number({ int: true, min: 1 }),

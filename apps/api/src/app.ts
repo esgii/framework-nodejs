@@ -5,7 +5,7 @@ import { registerRoutes } from "./routes.js";
 
 const METRICS_ROUTE = "public.metrics";
 
-export interface App {
+interface App {
     readonly kernel: Kernel;
     stop(): Promise<void>;
 }

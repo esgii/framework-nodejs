@@ -157,7 +157,7 @@ function readableBy(query: SelectQuery, viewerId: number | null): SelectQuery {
   );
 }
 
-export type JourneyPage = Page<JourneyListRow>;
+type JourneyPage = Page<JourneyListRow>;
 
 /** Utilisée par : listJourneysV1, listJourneysV2 (controllers/journeys.ts). */
 export async function listJourneys(
@@ -255,7 +255,7 @@ export function stepsOf(db: DbHandle, journeyId: number): Promise<StepRow[]> {
     .all(db, stepRow);
 }
 
-export interface JourneyDetail {
+interface JourneyDetail {
   readonly journey: JourneyRow;
   readonly steps: StepRow[];
   readonly comments: CommentRow[];
