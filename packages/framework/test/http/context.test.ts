@@ -163,15 +163,22 @@ describe("ip", () => {
         expect(buildContext(req).ip).toBe("");
     });
 
-    it("reads the first X-Forwarded-For address behind a trusted proxy", () => {
-        const req = fakeRequest("/", { "x-forwarded-for": "203.0.113.7, 10.0.0.1" });
+    it("reads the X-Forwarded-For address added by the trusted proxy", () => {
+        const req = fakeRequest("/", { "x-forwarded-for": "203.0.113.7" });
+
+        expect(buildContext(req, null, {}, true).ip).toBe("203.0.113.7");
+    });
+
+    it("ignores an X-Forwarded-For address forged by the client", () => {
+        // Le client envoie "6.6.6.6", Apache ajoute l'adresse qu'il voit à la fin.
+        const req = fakeRequest("/", { "x-forwarded-for": "6.6.6.6, 203.0.113.7" });
 
         expect(buildContext(req, null, {}, true).ip).toBe("203.0.113.7");
     });
 
     it("accepts X-Forwarded-For given as an array", () => {
         const req = fakeRequest("/");
-        req.headers["x-forwarded-for"] = ["203.0.113.7"];
+        req.headers["x-forwarded-for"] = ["6.6.6.6", "203.0.113.7"];
 
         expect(buildContext(req, null, {}, true).ip).toBe("203.0.113.7");
     });

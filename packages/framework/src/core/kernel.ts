@@ -90,6 +90,9 @@ export function createKernel(config: FrameworkConfig): Kernel {
   Route.freeze(config.api.defaultVersion);
   const resolver = createResolver(getRoutes());
 
+  // Derrière Apache, l'IP du client (limite de débit, logs) vient de X-Forwarded-For.
+  const trustProxy = config.server.trustProxy ?? false;
+
   // Les détails d'une erreur (message, pile) ne sont montrés qu'en développement.
   const env = config.env === "production" ? "production" : "development";
   const onError = (error: unknown): HttpResponse =>
@@ -136,7 +139,7 @@ export function createKernel(config: FrameworkConfig): Kernel {
         req,
         match?.resolved ?? null,
         match?.params ?? {},
-        false,
+        trustProxy,
         body,
         handle,
     );
@@ -234,7 +237,7 @@ export function createKernel(config: FrameworkConfig): Kernel {
           req,
           match.resolved,
           match.params,
-          false,
+          trustProxy,
           undefined,
           handle,
       );

@@ -52,6 +52,8 @@ export const config: FrameworkConfig = {
     host: text("HOST", "0.0.0.0"),
     port: number("PORT", 3000),
     bodyLimitBytes: number("BODY_LIMIT_BYTES", 1_000_000),
+    // true seulement si l'API n'est joignable qu'à travers le reverse proxy (docker-compose le met).
+    trustProxy: bool("TRUST_PROXY", false),
   },
   database: {
     url: required("DATABASE_URL"),
