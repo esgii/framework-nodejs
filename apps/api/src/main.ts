@@ -1,4 +1,4 @@
-import { ConfigError, type Kernel } from "@carnet/framework";
+import { ConfigError, createCli, type Kernel } from "@carnet/framework";
 import { createApp } from "./app.js";
 import { config } from "./config.js";
 
@@ -24,3 +24,9 @@ export const kernel = boot();
 
 await kernel.start();
 console.log(`[api] à l'écoute sur http://${config.server.host}:${config.server.port}`);
+
+// BON-04 : `npm run cli` pilote le serveur depuis le terminal (start, stop, pause, port…).
+// Seulement avec --cli : en production (Docker), personne ne tape au clavier.
+if (process.argv.includes("--cli")) {
+  createCli(kernel, { input: process.stdin, output: process.stdout });
+}
