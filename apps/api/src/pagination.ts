@@ -21,7 +21,7 @@ export function clampPageSize<T extends { readonly size: number }>(page: T): T {
 
 /**
  * Valide la query d'une liste et plafonne la taille de page.
- * Utilisée par : listJourneysV1, listJourneysV2 (controllers/journeys.ts), listJourneyComments (comments/controllers.ts).
+ * Utilisée par : listJourneysV1, listJourneysV2 (controllers/journeys.ts), listJourneyComments (controllers/comments.ts).
  */
 export function readPageQuery<T extends { readonly size: number }>(
   schema: Schema<T>,

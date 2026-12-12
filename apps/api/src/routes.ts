@@ -33,7 +33,7 @@ import {
   updateProfile,
   uploadAvatar,
 } from "./controllers/users.js";
-import { createComment, deleteComment, listJourneyComments, streamJourneyActivity } from "./comments/controllers.js";
+import { createComment, deleteComment, listJourneyComments, streamJourneyActivity } from "./controllers/comments.js";
 import type { Activity } from "./activity.js";
 import type { Metrics } from "./metrics.js";
 import { listUsers } from "./controllers/admin.js";

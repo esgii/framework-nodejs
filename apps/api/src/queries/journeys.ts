@@ -230,7 +230,7 @@ export function findJourney(
     .first(db, journeyListRow);
 }
 
-/** Utilisée par : createComment, listJourneyComments, streamJourneyActivity (comments/controllers.ts). */
+/** Utilisée par : createComment, listJourneyComments, streamJourneyActivity (controllers/comments.ts). */
 export async function isReadable(
   db: DbHandle,
   journeyId: number,

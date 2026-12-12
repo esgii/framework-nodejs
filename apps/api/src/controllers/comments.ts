@@ -11,11 +11,11 @@ import {
 import { journeyRoom, type Activity } from "../activity.js";
 import { listCommentsQuery, type CreateCommentBody } from "../schemas.js";
 import { readPageQuery } from "../pagination.js";
-import { journeyNotFound, viewerId } from "../controllers/journeys.js";
-import { parseId } from "../controllers/ids.js";
+import { journeyNotFound, viewerId } from "./journeys.js";
+import { parseId } from "./ids.js";
 import { isReadable } from "../queries/journeys.js";
-import { findCommentOwners, insertComment, listComments, softDeleteComment } from "./queries.js";
-import { toComment } from "./present.js";
+import { findCommentOwners, insertComment, listComments, softDeleteComment } from "../queries/comments.js";
+import { toComment } from "../presenters/comments.js";
 
 type JourneyParams = { journeyId: string };
 
@@ -71,7 +71,7 @@ export function deleteComment(activity: Activity) {
   };
 }
 
-/** Utilisée par : deleteComment (comments/controllers.ts). */
+/** Utilisée par : deleteComment (controllers/comments.ts). */
 function commentNotFound(): NotFoundError {
   return new NotFoundError("Comment not found");
 }

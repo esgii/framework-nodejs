@@ -35,11 +35,11 @@ import { parseId } from "./ids.js";
 import { findOwnedJourney } from "./ownership.js";
 import { fileUrl } from "../files.js";
 import { readPageQuery } from "../pagination.js";
-import { toComment } from "../comments/present.js";
+import { toComment } from "../presenters/comments.js";
 
 /**
  * Renvoie l'id de la personne connectée en nombre, ou null.
- * Utilisée par : listJourneysV1, listJourneysV2, showJourneyV1, showJourneyV2 (controllers/journeys.ts), createComment, listJourneyComments, deleteComment, streamJourneyActivity (comments/controllers.ts).
+ * Utilisée par : listJourneysV1, listJourneysV2, showJourneyV1, showJourneyV2 (controllers/journeys.ts), createComment, listJourneyComments, deleteComment, streamJourneyActivity (controllers/comments.ts).
  */
 export function viewerId(ctx: Pick<Context, "user">): number | null {
   return ctx.user === null ? null : Number(ctx.user.id);
@@ -96,7 +96,7 @@ export async function listJourneysV2(ctx: Context): Promise<HttpResponse> {
 
 type JourneyParams = { journeyId: string };
 
-/** Utilisée par : showJourneyV1, showJourneyV2 (controllers/journeys.ts), createComment, listJourneyComments, deleteComment, streamJourneyActivity (comments/controllers.ts). */
+/** Utilisée par : showJourneyV1, showJourneyV2 (controllers/journeys.ts), createComment, listJourneyComments, deleteComment, streamJourneyActivity (controllers/comments.ts). */
 export function journeyNotFound(): NotFoundError {
   return new NotFoundError("Journey not found");
 }

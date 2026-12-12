@@ -299,7 +299,7 @@ export class SelectQuery {
 
 /**
  * Point de départ d'une requête SELECT : from("journeys", "j").
- * Utilisée par : les requêtes de l'API (apps/api/src/queries/journeys.ts, comments/queries.ts, controllers/*).
+ * Utilisée par : les requêtes de l'API (apps/api/src/queries/journeys.ts, queries/comments.ts, controllers/*).
  */
 export function from(table: string, alias?: string): SelectQuery {
   const quoted =

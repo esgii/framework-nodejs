@@ -60,7 +60,7 @@ export function formatEvent({ event, data, id }: ServerEvent): string {
 
 /**
  * Crée une réponse Server-Sent Events : pose les en-têtes, envoie un ping régulier et appelle le nettoyage à la fermeture.
- * Utilisée par : streamJourneyActivity (apps/api/src/comments/controllers.ts).
+ * Utilisée par : streamJourneyActivity (apps/api/src/controllers/comments.ts).
  */
 export function sse(open: EventStreamOpener, options: SseOptions = {}): HttpResponse {
     const stream = new EventStream();

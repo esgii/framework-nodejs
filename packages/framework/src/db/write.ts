@@ -185,13 +185,13 @@ export class DeleteQuery extends FilteredQuery<DeleteQuery> {
     }
 }
 
-/** Utilisée par : insertComment (apps/api/src/comments/queries.ts), register (apps/api/src/controllers/auth.ts), createJourney (apps/api/src/controllers/journeys.ts), createStep (apps/api/src/controllers/steps.ts). */
+/** Utilisée par : insertComment (apps/api/src/queries/comments.ts), register (apps/api/src/controllers/auth.ts), createJourney (apps/api/src/controllers/journeys.ts), createStep (apps/api/src/controllers/steps.ts). */
 export function insert(table: string, rows: Row | readonly Row[]): InsertQuery {
     const list: readonly Row[] = Array.isArray(rows) ? rows : [rows];
     return new InsertQuery(quoteIdent(table), list, []);
 }
 
-/** Utilisée par : softDeleteComment (apps/api/src/comments/queries.ts), updateJourney (apps/api/src/controllers/journeys.ts), renumberSteps (apps/api/src/controllers/steps.ts), updateProfile, uploadAvatar (apps/api/src/controllers/users.ts). */
+/** Utilisée par : softDeleteComment (apps/api/src/queries/comments.ts), updateJourney (apps/api/src/controllers/journeys.ts), renumberSteps (apps/api/src/controllers/steps.ts), updateProfile, uploadAvatar (apps/api/src/controllers/users.ts). */
 export function update(table: string): UpdateQuery {
     return new UpdateQuery({ table: quoteIdent(table), conditions: [], everyRow: false, returning: [] }, {});
 }

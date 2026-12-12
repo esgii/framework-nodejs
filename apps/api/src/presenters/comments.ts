@@ -3,7 +3,7 @@ import type { CommentRow } from "../queries/journeys.js";
 
 /**
  * Met un commentaire au format de la réponse, avec son contenu échappé contre le HTML.
- * Utilisée par : createComment, listJourneyComments (comments/controllers.ts), showJourneyV2 (controllers/journeys.ts).
+ * Utilisée par : createComment, listJourneyComments (controllers/comments.ts), showJourneyV2 (controllers/journeys.ts).
  */
 export function toComment(row: CommentRow) {
   return {

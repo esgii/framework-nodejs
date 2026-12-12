@@ -4,7 +4,7 @@ import { COMMENT_COLUMNS, commentRow, type CommentRow } from "../queries/journey
 
 /**
  * Construit la requête des commentaires visibles (non supprimés) avec leur auteur.
- * Utilisée par : insertComment, listComments (comments/queries.ts).
+ * Utilisée par : insertComment, listComments (queries/comments.ts).
  */
 function commentQuery() {
   return from("visible_comments", "c")
@@ -12,7 +12,7 @@ function commentQuery() {
     .join("users", "cu", "cu.id", "c.author_id");
 }
 
-/** Utilisée par : createComment (comments/controllers.ts). */
+/** Utilisée par : createComment (controllers/comments.ts). */
 export async function insertComment(
   db: DbHandle,
   journeyId: number,
@@ -35,7 +35,7 @@ export async function insertComment(
 
 export type CommentPage = Page<CommentRow>;
 
-/** Utilisée par : listJourneyComments (comments/controllers.ts). */
+/** Utilisée par : listJourneyComments (controllers/comments.ts). */
 export function listComments(
   db: DbHandle,
   journeyId: number,
@@ -55,7 +55,7 @@ const commentOwners = v.object({
 
 /**
  * Renvoie l'auteur du commentaire et le propriétaire du carnet, ou null si le commentaire n'est pas visible dans ce carnet.
- * Utilisée par : deleteComment (comments/controllers.ts).
+ * Utilisée par : deleteComment (controllers/comments.ts).
  */
 export function findCommentOwners(
   db: DbHandle,
@@ -71,7 +71,7 @@ export function findCommentOwners(
     .first(db, commentOwners);
 }
 
-/** Utilisée par : deleteComment (comments/controllers.ts). */
+/** Utilisée par : deleteComment (controllers/comments.ts). */
 export async function softDeleteComment(db: DbHandle, commentId: number): Promise<void> {
   await update("comments")
     .set({ deleted_at: new Date() })

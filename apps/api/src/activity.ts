@@ -12,7 +12,7 @@ export function createActivity(): Activity {
 
 /**
  * Donne le nom de la salle d'un carnet dans le fil d'activité (« journey:5 »).
- * Utilisée par : createComment, deleteComment, streamJourneyActivity (comments/controllers.ts), createStep (controllers/steps.ts).
+ * Utilisée par : createComment, deleteComment, streamJourneyActivity (controllers/comments.ts), createStep (controllers/steps.ts).
  */
 export function journeyRoom(journeyId: number): string {
   return `journey:${journeyId}`;
