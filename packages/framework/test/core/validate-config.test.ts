@@ -20,6 +20,7 @@ function validConfig(): FrameworkConfig {
     },
     securityHeaders: { "X-Content-Type-Options": "nosniff" },
     rateLimit: { max: 100, windowMs: 60_000 },
+    compression: { thresholdBytes: 1024 },
     api: { defaultVersion: "v1" },
   };
 }
@@ -248,6 +249,20 @@ describe("validateConfig", () => {
       expect(
         issuesOf({ ...c, rateLimit: { ...c.rateLimit, windowMs } }),
       ).toEqual(["rateLimit.windowMs"]);
+    });
+  });
+
+  describe("compression", () => {
+    it.each([-1, 1.5, Number.NaN])("refuse un seuil de %s octets", (thresholdBytes) => {
+      const c = validConfig();
+      expect(issuesOf({ ...c, compression: { thresholdBytes } })).toEqual([
+        "compression.thresholdBytes",
+      ]);
+    });
+
+    it("accepte un seuil de 0 : tout est compressé", () => {
+      const c = validConfig();
+      expect(issuesOf({ ...c, compression: { thresholdBytes: 0 } })).toEqual([]);
     });
   });
 

@@ -37,6 +37,11 @@ export interface RateLimitConfig {
   readonly windowMs: number;
 }
 
+export interface CompressionConfig {
+  /** Taille en octets en dessous de laquelle une réponse n'est pas compressée. */
+  readonly thresholdBytes: number;
+}
+
 export interface ApiConfig {
   readonly defaultVersion: string;
 }
@@ -50,5 +55,6 @@ export interface FrameworkConfig {
   readonly uploads: UploadsConfig;
   readonly securityHeaders: Readonly<Record<string, string>>;
   readonly rateLimit: RateLimitConfig;
+  readonly compression: CompressionConfig;
   readonly api: ApiConfig;
 }

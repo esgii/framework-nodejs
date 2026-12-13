@@ -25,7 +25,7 @@ export function createApp(config: FrameworkConfig): App {
     const limited: Middleware = (ctx, next) =>
         ctx.route?.name === METRICS_ROUTE ? next() : rateLimit.middleware(ctx, next);
     kernel.use(limited);
-    kernel.use(compression());
+    kernel.use(compression(config.compression.thresholdBytes));
     kernel.use(metrics.measure);
 
     return {

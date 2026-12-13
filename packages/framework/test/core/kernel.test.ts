@@ -32,6 +32,7 @@ function config(port: number, overrides: Partial<FrameworkConfig> = {}): Framewo
         uploads: { dir: "uploads", maxBytes: 5_000_000, allowedTypes: ["image/png"] },
         securityHeaders: { "X-Frame-Options": "DENY" },
         rateLimit: { max: 100, windowMs: 60_000 },
+        compression: { thresholdBytes: 1024 },
         api: { defaultVersion: "v1" },
         ...overrides,
     };

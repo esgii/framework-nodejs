@@ -108,6 +108,9 @@ export const config: FrameworkConfig = {
     max: number("RATE_LIMIT_MAX", 100),
     windowMs: number("RATE_LIMIT_WINDOW_MS", 60_000),
   },
+  compression: {
+    thresholdBytes: number("COMPRESSION_THRESHOLD_BYTES", 1024),
+  },
   api: {
     defaultVersion: text("API_DEFAULT_VERSION", "v1"),
   },
