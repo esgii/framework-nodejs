@@ -13,7 +13,7 @@ export interface Database {
   transaction<T>(fn: (trx: Database) => Promise<T>): Promise<T>;
 }
 
-export type DatabaseErrorHandler = (error: Error) => void;
+type DatabaseErrorHandler = (error: Error) => void;
 
 /**
  * Crée le pool de connexions PostgreSQL : requêtes, ping, fermeture et transactions.

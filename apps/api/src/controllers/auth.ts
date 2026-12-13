@@ -6,6 +6,7 @@ import {
     insert,
     isUniqueViolation,
     json,
+    ROLES,
     signToken,
     UnauthorizedError,
     v,
@@ -59,7 +60,7 @@ export async function register({ body, db }: Context<Record<string, string>, Reg
 const credentialsRow = v.object({
     id: v.number(),
     password_hash: v.string(),
-    role: v.enum(["user", "admin"]),
+    role: v.enum(ROLES),
 });
 
 let dummyHash: Promise<string> | undefined;

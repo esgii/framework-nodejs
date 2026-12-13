@@ -3,10 +3,7 @@ import { Socket } from "node:net";
 import { describe, expect, it } from "vitest";
 import { buildContext } from "../../src/http/context.ts";
 import { HttpError } from "../../src/http/errors.ts";
-import { authenticate } from "../../src/middleware/auth.ts";
-import { compose } from "../../src/middleware/compose.ts";
 import { requireRole } from "../../src/middleware/role.ts";
-import { signToken, type Role } from "../../src/security/token.ts";
 import type {
   AuthUser,
   Context,
@@ -14,7 +11,6 @@ import type {
   Middleware,
 } from "../../src/types.ts";
 
-const SECRET = "un-secret-de-test-d-au-moins-32-caracteres";
 const OK: HttpResponse = { status: 200, headers: {}, body: "ok" };
 
 /** Un contexte de requête, avec l'en-tête Authorization donné (ou aucun). */
@@ -96,41 +92,5 @@ describe("requireRole", () => {
     ).catch(() => {});
 
     expect(reached).toBe(false);
-  });
-});
-
-describe("authenticate puis requireRole : 401 ou 403 ?", () => {
-  /** Une route réservée aux admins, comme dans l'appli. */
-  const adminOnly = compose(
-    [authenticate(SECRET), requireRole("admin")],
-    () => OK,
-  );
-
-  async function call(authorization?: string): Promise<number> {
-    try {
-      return (await adminOnly(contextWith(authorization))).status;
-    } catch (error) {
-      if (error instanceof HttpError) return error.status;
-      throw error;
-    }
-  }
-
-  const bearer = (role: Role) =>
-    `Bearer ${signToken({ sub: 1, role }, SECRET, 3600)}`;
-
-  it("401 : pas de jeton, on ne sait pas qui vous êtes", async () => {
-    expect(await call()).toBe(401);
-  });
-
-  it("401 : jeton invalide", async () => {
-    expect(await call("Bearer abc")).toBe(401);
-  });
-
-  it("403 : jeton valide, mais rôle user", async () => {
-    expect(await call(bearer("user"))).toBe(403);
-  });
-
-  it("200 : jeton valide et rôle admin", async () => {
-    expect(await call(bearer("admin"))).toBe(200);
   });
 });

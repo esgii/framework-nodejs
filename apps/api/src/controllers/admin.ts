@@ -1,6 +1,7 @@
 import {
   from,
   json,
+  ROLES,
   UnprocessableError,
   v,
   type Controller,
@@ -11,7 +12,7 @@ const adminUserRow = v.object({
   id: v.number(),
   email: v.string(),
   display_name: v.string(),
-  role: v.enum(["user", "admin"]),
+  role: v.enum(ROLES),
 });
 
 /** Utilisée par : la route GET /admin/users (routes.ts), réservée aux admins. */

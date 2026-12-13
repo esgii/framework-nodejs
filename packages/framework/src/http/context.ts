@@ -22,7 +22,7 @@ function getClientIp(req: IncomingMessage, trustProxy: boolean): string {
     return req.socket.remoteAddress ?? "";
 }
 
-export interface RequestTarget {
+interface RequestTarget {
     readonly path: string;
     readonly query: URLSearchParams;
 }
