@@ -2,6 +2,96 @@
 
 API de carnets de voyage, construite sur un framework HTTP maison (`packages/framework`).
 
+## Installation et lancement en local
+
+Prérequis : Node.js 22.18 ou plus récent (les scripts `.ts` sont lancés directement par Node) et Docker pour PostgreSQL 16.
+
+```bash
+git clone <url-du-dépôt> carnet && cd carnet
+npm ci
+
+# PostgreSQL en local : la base "carnet" reçoit les tables au premier démarrage
+docker run -d --name carnet-db -p 5432:5432 \
+  -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=carnet \
+  -v "$PWD/apps/api/migrations:/docker-entrypoint-initdb.d:ro" \
+  postgres:16
+
+cp .env.example .env
+# puis remplir JWT_SECRET, par exemple avec : openssl rand -base64 48
+
+npm run dev
+curl -i localhost:3000/v1/status    # 200 si l'API et la base répondent
+```
+
+Pour les tests, `npm test` utilise une base à part, `TEST_DATABASE_URL` (par défaut `postgres://postgres:test@localhost:5432/test`). Les tests créent eux-mêmes les tables dont ils ont besoin (ceux de l'app dans un schéma à part, avec les migrations), la base peut donc être vide. Avec le conteneur ci-dessus :
+
+```bash
+docker exec carnet-db createdb -U postgres test
+TEST_DATABASE_URL=postgres://postgres:dev@localhost:5432/test npm test
+```
+
+## Variables d'environnement
+
+Elles sont toutes lues dans `apps/api/src/config.ts`, le seul fichier qui lit `process.env`. `.env.example` les liste avec leur valeur par défaut. Au démarrage, le kernel vérifie la configuration (CFG-03) : une valeur absente ou incorrecte arrête le programme avec un message qui la nomme.
+
+| Variable               | Défaut                                  | Rôle                                                                              |
+| ---------------------- | --------------------------------------- | --------------------------------------------------------------------------------- |
+| `DATABASE_URL`         | aucun, **obligatoire**                  | Connexion PostgreSQL (`postgres://...`)                                           |
+| `JWT_SECRET`           | aucun, **obligatoire**                  | Clé de signature des jetons, au moins 32 caractères                               |
+| `NODE_ENV`             | `development`                           | `development`, `production` ou `test`                                             |
+| `HOST`                 | `0.0.0.0`                               | Adresse d'écoute                                                                  |
+| `PORT`                 | `3000`                                  | Port d'écoute                                                                     |
+| `BODY_LIMIT_BYTES`     | `1000000`                               | Taille maximale d'un corps de requête (413 au-delà)                               |
+| `TRUST_PROXY`          | `false`                                 | `true` : l'IP du client est lue dans `X-Forwarded-For` (seulement derrière proxy) |
+| `JWT_TTL_SECONDS`      | `3600`                                  | Durée de validité d'un jeton                                                      |
+| `BCRYPT_COST`          | `12`                                    | Coût du hachage des mots de passe (4 à 31)                                        |
+| `CORS_ENABLED`         | `false`                                 | Active les en-têtes CORS                                                          |
+| `CORS_ORIGINS`         | vide                                    | Origines autorisées, séparées par des virgules                                    |
+| `UPLOAD_DIR`           | `uploads`                               | Dossier des fichiers envoyés                                                      |
+| `UPLOAD_MAX_BYTES`     | `5000000`                               | Taille maximale d'un fichier envoyé                                               |
+| `UPLOAD_ALLOWED_TYPES` | `image/jpeg,image/png,image/webp`       | Types MIME acceptés                                                               |
+| `RATE_LIMIT_MAX`       | `100`                                   | Requêtes autorisées par IP et par fenêtre (429 au-delà)                           |
+| `RATE_LIMIT_WINDOW_MS` | `60000`                                 | Durée de la fenêtre de limitation                                                 |
+| `API_DEFAULT_VERSION`  | `v1`                                    | Version donnée aux routes déclarées hors de `Route.version(...)`                  |
+| `DB_PASSWORD`          | aucun                                   | Docker Compose uniquement : mot de passe du service `db`                          |
+| `TEST_DATABASE_URL`    | `postgres://postgres:test@localhost:5432/test` | Tests uniquement : base utilisée par `npm test`                            |
+
+## Architecture
+
+Le dépôt est un monorepo npm (workspaces) :
+
+```
+packages/framework/   le framework HTTP, sans rien de propre à l'app
+  src/core/           kernel (serveur, arrêt propre), chaîne d'une requête, validation de la config
+  src/router/         déclaration des routes, groupes, versions, résolution (404, 405)
+  src/middleware/     compose (modèle en oignon), logger, CORS, en-têtes de sécurité, auth, rôles, débit, compression
+  src/http/           contexte, lecture du corps, validation, réponses, erreurs, sérialiseurs, SSE, multipart
+  src/validation/     schémas de validation (v.string(), v.object()...)
+  src/db/             connexion PostgreSQL et petit constructeur de requêtes
+  src/security/       hachage des mots de passe (bcrypt) et jetons JWT
+  src/files/          stockage et envoi des fichiers téléversés
+  src/websocket/      poignée de main et trames WebSocket, salles
+  src/realtime/       diffusion d'événements (SSE)
+  src/cli/            interface en ligne de commande (bonus)
+  src/index.ts        la seule porte d'entrée publique du framework
+  test/               tests du framework, couverture à 100 %
+apps/api/             l'application Carnet, qui n'importe que @carnet/framework
+  src/main.ts         démarrage : crée le kernel et l'écoute
+  src/app.ts          middlewares globaux de l'app (métriques, débit, compression)
+  src/routes.ts       toutes les routes, groupées par niveau d'accès (public, utilisateur, admin)
+  src/config.ts       lecture des variables d'environnement
+  migrations/         schéma SQL, joué par PostgreSQL au premier démarrage
+apps/test/            tests de l'app contre une vraie base
+```
+
+**Trajet d'une requête.** Le kernel résout la route (méthode et chemin), lit le corps, puis construit le contexte. La chaîne de middlewares s'exécute en oignon, dans cet ordre : les globaux (dans l'ordre des `kernel.use(...)`), ceux des groupes du plus externe au plus interne, puis ceux de la route. Au centre, le schéma de la route valide le corps (422 sinon) avant d'appeler le contrôleur. Le contrôleur renvoie un objet réponse (`json()`, `created()`...) sans toucher à l'objet `res` de Node : c'est le kernel qui l'écrit. Toute erreur levée en chemin, y compris un 404 ou un 405, remonte jusqu'au gestionnaire d'erreurs, qui produit le format d'erreur unique. Les middlewares globaux s'exécutent aussi autour des réponses d'erreur : journal, en-têtes de sécurité et CORS s'appliquent partout.
+
+## Déconnexion
+
+Il n'y a pas de route de déconnexion, et c'est voulu (APP-14). Les jetons JWT sont sans état : le serveur ne garde aucune liste de sessions, il vérifie seulement la signature et la date d'expiration de chaque jeton.
+
+Pour se déconnecter, le client supprime le jeton qu'il a stocké (mémoire, `localStorage`...) et n'envoie plus d'en-tête `Authorization`. Le jeton reste valable jusqu'à son expiration (`JWT_TTL_SECONDS`, une heure par défaut), comme le prévoit le sujet : c'est l'expiration qui fait foi. Une copie du jeton volée avant la déconnexion fonctionnerait donc jusqu'à cette échéance, d'où une durée de validité courte.
+
 ## Commandes
 
 | Commande             | Rôle                                                                   |
@@ -206,6 +296,30 @@ Le dépôt contient **une seule** directive de suppression d'erreur TypeScript, 
 - si un changement du framework faisait accepter ce contrôleur, la ligne ne produirait plus d'erreur et la directive deviendrait **elle-même** une erreur (« Unused '@ts-expect-error' directive ») : `npm run typecheck` échouerait, donc la CI aussi.
 
 La directive ne cache donc aucun défaut de typage du code livré : elle transforme une garantie de type en test qui échoue si la garantie disparaît. Elle ne concerne qu'un fichier de test, qui n'entre pas dans le build de production.
+
+## Les deux casts du code livré
+
+Le code du framework et de l'app ne contient que **deux** assertions de type `as`, toutes deux dans le framework. Aucune n'est dans `apps/api`.
+
+### `validation/object.ts` : l'objet validé
+
+`return ok(output as ObjectOutput<S>);`
+
+**Pourquoi il est sûr.** `v.object(shape)` valide chaque clé du `shape` avec son propre schéma, dans une boucle. Une clé n'est écrite dans `output` que si sa validation a réussi, et si une seule clé échoue, la fonction renvoie la liste des erreurs au lieu de `output`. Arrivé au `return ok(...)`, `output` contient donc exactement une valeur validée pour chaque clé du `shape`, ce que décrit `ObjectOutput<S>`.
+
+**Pourquoi TypeScript ne peut pas le prouver seul.** `output` est construit clé par clé à partir d'un objet vide. TypeScript ne suit pas une boucle sur les clés d'un type générique `S` : il ne sait pas qu'après la boucle, toutes les clés sont présentes avec le bon type. Sans cast, il faudrait typer `output` comme `ObjectOutput<S>` dès le départ, ce qui serait faux (l'objet est vide), ou écrire une fonction différente pour chaque forme d'objet.
+
+Les tests de `packages/framework/test/validation/object.test.ts` vérifient que l'objet renvoyé contient les clés validées et seulement elles (les clés non déclarées sont retirées).
+
+### `http/controller.ts` : l'appel du contrôleur
+
+`const call = controller as (ctx: Context) => unknown;`
+
+**Pourquoi il est sûr.** Une route déclare un contrôleur typé pour ses paramètres et son corps (par exemple `Controller<{ journeyId: string }, UpdateJourneyBody>` pour `PATCH /journeys/{journeyId}`). Le registre des routes range tous ces contrôleurs dans une même liste, sous un type commun qui oublie ces détails. À l'exécution, `runController` n'appelle un contrôleur qu'avec le contexte que le routeur a construit pour **sa** route : paramètres extraits du chemin de cette route, corps validé par le schéma de cette route. Le contexte reçu est donc bien celui que le contrôleur attend.
+
+**Pourquoi TypeScript ne peut pas le prouver seul.** Le lien entre une route et son contrôleur est fait à la déclaration (`Route.post(...)`, où TypeScript vérifie bien les types), puis perdu quand le contrôleur est rangé dans le registre avec les autres. Le garder demanderait un type différent par route dans le registre.
+
+Ce cast ne concerne que l'entrée du contrôleur. Sa sortie n'est pas supposée correcte : `isHttpResponse()` vérifie à l'exécution que le contrôleur a bien renvoyé une réponse, et un contrôleur bogué produit une 500.
 
 ## Build de production
 
