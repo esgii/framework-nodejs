@@ -38,7 +38,7 @@ function addVary(headers: Record<string, string>): void {
 }
 
 /**
- * Crée le middleware qui compresse en gzip les réponses de plus de 1 Ko quand le client l'accepte.
+ * Crée le middleware qui compresse en gzip les réponses à partir de threshold octets (1 Ko par défaut) quand le client l'accepte.
  * Utilisée par : createApp (apps/api/src/app.ts).
  */
 export function compression(threshold = 1024): Middleware {

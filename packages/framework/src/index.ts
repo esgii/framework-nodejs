@@ -55,6 +55,7 @@ export type {
   DatabaseConfig,
   FrameworkConfig,
   RateLimitConfig,
+  CompressionConfig,
   ServerConfig,
   UploadsConfig,
 } from "./core/config.js";

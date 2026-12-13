@@ -36,6 +36,7 @@ async function boot(databaseUrl: string): Promise<string> {
         uploads: { dir: "uploads", maxBytes: 1000, allowedTypes: ["image/png"] },
         securityHeaders: {},
         rateLimit: { max: 100, windowMs: 60_000 },
+        compression: { thresholdBytes: 1024 },
         api: { defaultVersion: "v1" },
     };
     const kernel = createKernel(config);

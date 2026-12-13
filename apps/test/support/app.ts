@@ -116,6 +116,7 @@ export async function startApp(
     },
     securityHeaders: {},
     rateLimit: { max: 1000, windowMs: 60_000 },
+    compression: { thresholdBytes: 1024 },
     api: { defaultVersion: "v1" },
     ...overrides,
   };

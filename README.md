@@ -52,6 +52,7 @@ Elles sont toutes lues dans `apps/api/src/config.ts`, le seul fichier qui lit `p
 | `UPLOAD_ALLOWED_TYPES` | `image/jpeg,image/png,image/webp`       | Types MIME acceptés                                                               |
 | `RATE_LIMIT_MAX`       | `100`                                   | Requêtes autorisées par IP et par fenêtre (429 au-delà)                           |
 | `RATE_LIMIT_WINDOW_MS` | `60000`                                 | Durée de la fenêtre de limitation                                                 |
+| `COMPRESSION_THRESHOLD_BYTES` | `1024`                           | Taille minimale d'une réponse pour être compressée en gzip                        |
 | `API_DEFAULT_VERSION`  | `v1`                                    | Version donnée aux routes déclarées hors de `Route.version(...)`                  |
 | `DB_PASSWORD`          | aucun                                   | Docker Compose uniquement : mot de passe du service `db`                          |
 | `TEST_DATABASE_URL`    | `postgres://postgres:test@localhost:5432/test` | Tests uniquement : base utilisée par `npm test`                            |

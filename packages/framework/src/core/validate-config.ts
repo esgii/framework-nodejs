@@ -67,6 +67,7 @@ export function validateConfig(config: FrameworkConfig): void {
     uploads,
     securityHeaders,
     rateLimit,
+    compression,
     api,
   } = config;
 
@@ -162,6 +163,12 @@ export function validateConfig(config: FrameworkConfig): void {
     isPositiveInteger(rateLimit.windowMs),
     "rateLimit.windowMs",
     "doit être un entier strictement positif",
+  );
+
+  check(
+    Number.isInteger(compression.thresholdBytes) && compression.thresholdBytes >= 0,
+    "compression.thresholdBytes",
+    "doit être un entier positif ou nul",
   );
 
   check(

@@ -33,6 +33,7 @@ function config(port: number): FrameworkConfig {
     uploads: { dir: "uploads", maxBytes: 1000, allowedTypes: ["image/png"] },
     securityHeaders: {},
     rateLimit: { max: 100, windowMs: 60_000 },
+    compression: { thresholdBytes: 1024 },
     api: { defaultVersion: "v1" },
   };
 }
