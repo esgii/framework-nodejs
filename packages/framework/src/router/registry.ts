@@ -2,11 +2,6 @@ import type { Middleware, RouteDefinition } from "../types.js";
 import { RouteError } from "./errors.js";
 import { assertVersion } from "./version.js";
 
-/**
- * Contexte d'un groupe de routes. La pile est remplie par Route.group ;
- *  elle reste vide, mais register() la lit déjà, donc RTE-02 n'aura
- * qu'à pousser/dépiler sans toucher à route.ts.
- */
 export interface GroupContext {
   readonly prefix: string;
   readonly namePrefix: string;
@@ -16,14 +11,12 @@ export interface GroupContext {
 
 const routes: RouteDefinition[] = [];
 const groupStack: GroupContext[] = [];
-/** Nom final → route. Rempli par freezeRegistry() (RTE-07). */
 const names = new Map<string, RouteDefinition>();
 let frozen = false;
 
 /**
- * Une fois le registre figé (au démarrage du serveur), plus aucune route ne
- * peut être ajoutée ni modifiée : la Map des noms et le cache
- * compilé ne seraient plus à jour.
+ * Lève une RouteError si le registre est déjà figé.
+ * Utilisée par : addRoute (router/registry.ts), register et ses méthodes name, middleware (router/route.ts).
  */
 export function assertNotFrozen(): void {
   if (frozen) {
@@ -33,28 +26,25 @@ export function assertNotFrozen(): void {
   }
 }
 
+/** Utilisée par : url (router/url.ts). */
 export function isFrozen(): boolean {
   return frozen;
 }
 
+/** Utilisée par : register (router/route.ts). */
 export function addRoute(def: RouteDefinition): void {
   assertNotFrozen();
   routes.push(def);
 }
 
 /**
- * Fige le registre (exposé en Route.freeze(), appelé par le kernel au démarrage).
- *
- * `defaultVersion` vient de la configuration (config.api.defaultVersion) : une route
- * déclarée sans version la reçoit ici (VER-02). '/users' devient donc '/v1/users'.
- * Après le gel, toutes les routes ont une version.
+ * Fige le registre : vérifie l'unicité des noms et donne la version par défaut aux routes sans version.
+ * Utilisée par : Route.freeze (router/route.ts), appelée par createKernel (core/kernel.ts).
  */
 export function freezeRegistry(defaultVersion: string): void {
   if (frozen) return;
   assertVersion(defaultVersion);
 
-  // Construite à part puis recopiée : si un doublon lève, `names` reste vide et
-  // un nouvel appel donnera la même erreur (et non un faux doublon avec elle-même).
   const found = new Map<string, RouteDefinition>();
   for (const route of routes) {
     if (route.name === undefined) continue;
@@ -67,48 +57,62 @@ export function freezeRegistry(defaultVersion: string): void {
     found.set(route.name, route);
   }
 
-  // Seulement après la vérification des noms : si elle lève, aucune route n'a été modifiée.
   for (const route of routes) route.version ??= defaultVersion;
   for (const [name, route] of found) names.set(name, route);
   frozen = true;
 }
 
-/** Route portant ce nom final, ou undefined. Vide tant que le registre n'est pas figé. */
+/** Utilisée par : url (router/url.ts). */
 export function getRouteByName(name: string): RouteDefinition | undefined {
   return names.get(name);
 }
 
-/** Lecture seule : le gel (freezeRegistry) et le résolveur partent de là. */
+/** Utilisée par : createKernel (core/kernel.ts). */
 export function getRoutes(): readonly RouteDefinition[] {
   return routes;
 }
 
+/** Utilisée par : withGroup (router/group.ts). */
 export function getGroupStack(): GroupContext[] {
   return groupStack;
 }
 
+/**
+ * Renvoie le préfixe de chemin des groupes en cours.
+ * Utilisée par : register (router/route.ts).
+ */
 export function currentPrefix(): string {
   return groupStack.map((g) => g.prefix).join("");
 }
 
+/**
+ * Renvoie le préfixe de nom des groupes en cours.
+ * Utilisée par : register (router/route.ts).
+ */
 export function currentNamePrefix(): string {
   return groupStack.map((g) => g.namePrefix).join("");
 }
 
-/** Du groupe le plus externe au plus interne */
+/**
+ * Renvoie les middlewares des groupes en cours, du plus externe au plus interne.
+ * Utilisée par : register (router/route.ts).
+ */
 export function currentMiddlewares(): Middleware[] {
   return groupStack.flatMap((g) => g.middlewares);
 }
 
-/** Version du groupe le plus interne qui en fixe une Route.version  */
+/**
+ * Renvoie la version fixée par le groupe le plus interne, ou undefined.
+ * Utilisée par : register (router/route.ts).
+ */
 export function currentVersion(): string | undefined {
   return [...groupStack].reverse().find((g) => g.version !== undefined)
     ?.version;
 }
 
 /**
- * Remet le registre à zéro et le dé-fige (exposé en Route.clear())
- * Chaque nouvelle structure ajoutée au registre doit être vidée ici
+ * Vide le registre et le dé-fige.
+ * Utilisée par : Route.clear (router/route.ts), appelée par test/setup.ts avant chaque test.
  */
 export function resetRegistry(): void {
   routes.length = 0;

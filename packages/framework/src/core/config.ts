@@ -1,4 +1,3 @@
-/** Mode d'exécution  */
 export type AppEnv = "development" | "production" | "test";
 
 export interface ServerConfig {
@@ -18,9 +17,7 @@ export interface DatabaseConfig {
 
 export interface AuthConfig {
   readonly jwtSecret: string;
-  /** Durée de vie en secondes. */
   readonly jwtTtlSeconds: number;
-  /** Coût bcrypt */
   readonly bcryptCost: number;
 }
 
@@ -31,20 +28,16 @@ export interface CorsConfig {
 
 export interface UploadsConfig {
   readonly dir: string;
-  /** Taille maximale d'un fichier en octets */
   readonly maxBytes: number;
   readonly allowedTypes: readonly string[];
 }
 
 export interface RateLimitConfig {
-  /** Nombre maximal de requêtes par client dans la fenêtre. */
   readonly max: number;
-  /** Durée de la fenêtre en millisecondes. */
   readonly windowMs: number;
 }
 
 export interface ApiConfig {
-  /** Version utilisée quand la requête n'en précise pas */
   readonly defaultVersion: string;
 }
 

@@ -5,28 +5,174 @@ import {
   insert,
   json,
   noContent,
+  NotFoundError,
   readMultipart,
   saveUpload,
   UnauthorizedError,
   UnprocessableError,
   update,
+  type Context,
   type Controller,
+  type HttpResponse,
   type UploadsConfig,
 } from "@carnet/framework";
-import { createJourneyBody, type UpdateJourneyBody } from "../schemas.js";
+import {
+  createJourneyBody,
+  listJourneysQuery,
+  type UpdateJourneyBody,
+} from "../schemas.js";
+import {
+  findJourney,
+  findJourneyDetail,
+  listJourneys,
+  stepsOf,
+  tagsByJourney,
+  type JourneyListRow,
+  type JourneyRow,
+  type StepRow,
+} from "../queries/journeys.js";
+import { parseId } from "./ids.js";
 import { findOwnedJourney } from "./ownership.js";
 import { fileUrl } from "../files.js";
+import { readPageQuery } from "../pagination.js";
+import { toComment } from "../presenters/comments.js";
 
 /**
- * Place laissée aux champs texte du formulaire, en plus du fichier lui-même :
- * le corps entier peut dépasser uploads.maxBytes de cette marge, pas plus.
+ * Renvoie l'id de la personne connectée en nombre, ou null.
+ * Utilisée par : listJourneysV1, listJourneysV2, showJourneyV1, showJourneyV2 (controllers/journeys.ts), createComment, listJourneyComments, deleteComment, streamJourneyActivity (controllers/comments.ts).
  */
+export function viewerId(ctx: Pick<Context, "user">): number | null {
+  return ctx.user === null ? null : Number(ctx.user.id);
+}
+
+/**
+ * Met un carnet au format de la liste v1.
+ * Utilisée par : listJourneysV1, toV2 (controllers/journeys.ts).
+ */
+function toV1(row: JourneyListRow) {
+  return {
+    id: row.id,
+    title: row.title,
+    summary: row.summary,
+    createdAt: row.created_at,
+    stepCount: row.step_count,
+  };
+}
+
+/**
+ * Met un carnet au format de la liste v2 : la v1, plus l'auteur, la couverture, les tags et la date de modification.
+ * Utilisée par : listJourneysV2 (controllers/journeys.ts).
+ */
+function toV2(row: JourneyListRow, tags: string[]) {
+  return {
+    ...toV1(row),
+    author: { id: row.author_id, displayName: row.author_name },
+    coverUrl: fileUrl(row.cover_path),
+    tags,
+    updatedAt: row.updated_at,
+  };
+}
+
+/** Utilisée par : la route GET /v1/journeys (routes.ts). */
+export async function listJourneysV1(ctx: Context): Promise<HttpResponse> {
+  const filters = readPageQuery(listJourneysQuery, ctx.query);
+  const page = await listJourneys(ctx.db, filters, viewerId(ctx));
+  return json({ ...page, items: page.items.map(toV1) });
+}
+
+/** Utilisée par : la route GET /v2/journeys (routes.ts). */
+export async function listJourneysV2(ctx: Context): Promise<HttpResponse> {
+  const filters = readPageQuery(listJourneysQuery, ctx.query);
+  const page = await listJourneys(ctx.db, filters, viewerId(ctx));
+  const tags = await tagsByJourney(
+    ctx.db,
+    page.items.map((row) => row.id),
+  );
+  return json({
+    ...page,
+    items: page.items.map((row) => toV2(row, tags.get(row.id) ?? [])),
+  });
+}
+
+type JourneyParams = { journeyId: string };
+
+/** Utilisée par : showJourneyV1, showJourneyV2 (controllers/journeys.ts), createComment, listJourneyComments, deleteComment, streamJourneyActivity (controllers/comments.ts). */
+export function journeyNotFound(): NotFoundError {
+  return new NotFoundError("Journey not found");
+}
+
+/**
+ * Met une étape au format de la réponse.
+ * Utilisée par : toDetail (controllers/journeys.ts).
+ */
+function toStep(row: StepRow) {
+  return {
+    id: row.step_id,
+    title: row.step_title,
+    description: row.step_description,
+    photoUrl: fileUrl(row.step_photo_path),
+    position: row.step_position,
+    date: row.step_date,
+  };
+}
+
+/**
+ * Met un carnet et ses étapes au format commun aux détails v1 et v2.
+ * Utilisée par : showJourneyV1, showJourneyV2 (controllers/journeys.ts).
+ */
+function toDetail(journey: JourneyRow, steps: StepRow[]) {
+  return {
+    id: journey.id,
+    title: journey.title,
+    summary: journey.summary,
+    coverUrl: fileUrl(journey.cover_path),
+    createdAt: journey.created_at,
+    updatedAt: journey.updated_at,
+    author: { id: journey.author_id, displayName: journey.author_name },
+    steps: steps.map(toStep),
+  };
+}
+
+/** Utilisée par : la route GET /v1/journeys/{journeyId} (routes.ts). */
+export async function showJourneyV1(
+  ctx: Context<JourneyParams>,
+): Promise<HttpResponse> {
+  const id = parseId(ctx.params.journeyId);
+  if (id === null) throw journeyNotFound();
+  const journey: JourneyListRow | null = await findJourney(
+    ctx.db,
+    id,
+    viewerId(ctx),
+  );
+  if (journey === null) throw journeyNotFound();
+
+  const steps = await stepsOf(ctx.db, id);
+  return json({
+    ...toDetail(journey, steps),
+    commentCount: journey.comment_count,
+  });
+}
+
+/** Utilisée par : la route GET /v2/journeys/{journeyId} (routes.ts). */
+export async function showJourneyV2(
+  ctx: Context<JourneyParams>,
+): Promise<HttpResponse> {
+  const id = parseId(ctx.params.journeyId);
+  if (id === null) throw journeyNotFound();
+  const detail = await findJourneyDetail(ctx.db, id, viewerId(ctx));
+  if (detail === null) throw journeyNotFound();
+
+  return json({
+    ...toDetail(detail.journey, detail.steps),
+    commentCount: detail.comments.length,
+    comments: detail.comments.map(toComment),
+  });
+}
+
 const FORM_FIELDS_BYTES = 64 * 1024;
 
-/** Le nom du champ du formulaire qui porte l'image de couverture. */
 const COVER_FIELD = "cover";
 
-/** Les colonnes renvoyées après une écriture sur journeys. */
 const JOURNEY_COLUMNS = [
   "id",
   "author_id",
@@ -38,27 +184,13 @@ const JOURNEY_COLUMNS = [
   "updated_at",
 ];
 
-/**
- * APP-22 : POST /journeys, en multipart/form-data (§ 3.2).
- * Champs texte : title, summary, visibility (schéma createJourneyBody). Fichier facultatif : cover.
- *
- * Dans l'ordre :
- * 1. lire le formulaire (415 si ce n'est pas du multipart, 413 si trop gros) ;
- * 2. valider les champs texte (422) : AVANT d'écrire le fichier, pour ne rien laisser sur le disque ;
- * 3. ranger la couverture sous un nom généré (FIL-02 : 415 type refusé, 413 trop gros) ;
- * 4. insérer le carnet avec author_id = l'utilisateur du jeton, jamais une valeur du corps (§ 3.4).
- *
- * Une fabrique : le contrôleur a besoin de la config des uploads, donnée par routes.ts.
- */
+/** Utilisée par : la route POST /journeys (routes.ts). */
 export function createJourney(uploads: UploadsConfig): Controller {
   return async ({ req, user, db }) => {
-    // La route est dans le groupe authentifié : user est toujours rempli. Garde-fou si on l'en sort.
     if (user === null) throw new UnauthorizedError();
 
     const form = await readMultipart(req, uploads.maxBytes + FORM_FIELDS_BYTES);
 
-    // Les champs texte d'un formulaire passent par le même validateur que du JSON.
-    // Un author_id envoyé dans le formulaire n'est pas dans le schéma : il disparaît.
     const fields = createJourneyBody.parse(form.fields);
     if (!fields.ok) throw new UnprocessableError(fields.errors);
 
@@ -83,14 +215,7 @@ export function createJourney(uploads: UploadsConfig): Controller {
   };
 }
 
-/**
- * APP-24 : PATCH /journeys/{journeyId}, en JSON (§ 3.2 « mise à jour d'un carnet »).
- * Le kernel a déjà validé le corps avec updateJourneyBody (422 sinon) : chaque champ est facultatif,
- * un author_id envoyé dans le corps n'est pas dans le schéma et disparaît (§ 3.4).
- *
- * 1. le carnet doit appartenir à l'utilisateur du jeton, sinon 404 (findOwnedJourney) ;
- * 2. ne modifier QUE les champs envoyés, et toujours updated_at (la date de modification, § 3.3).
- */
+/** Utilisée par : la route PATCH /journeys/{journeyId} (routes.ts). */
 export const updateJourney: Controller<
   { journeyId: string },
   UpdateJourneyBody
@@ -98,7 +223,6 @@ export const updateJourney: Controller<
   if (user === null) throw new UnauthorizedError();
   const journeyId = await findOwnedJourney(db, params.journeyId, user);
 
-  // Un champ absent du corps vaut undefined : on ne l'écrit pas, la base garde l'ancienne valeur.
   const changes = Object.fromEntries(
     Object.entries(body).filter(([, value]) => value !== undefined),
   );
@@ -112,11 +236,7 @@ export const updateJourney: Controller<
   return json(toJourney(rows[0] ?? {}));
 };
 
-/**
- * APP-24 : DELETE /journeys/{journeyId} → 204 sans corps.
- * Suppression physique : la migration a ON DELETE CASCADE sur steps, comments et journey_tags,
- * donc PostgreSQL supprime avec le carnet tout ce qui lui est rattaché, en une seule requête.
- */
+/** Utilisée par : la route DELETE /journeys/{journeyId} (routes.ts). */
 export const deleteJourney: Controller<{ journeyId: string }> = async ({
   user,
   db,
@@ -128,7 +248,10 @@ export const deleteJourney: Controller<{ journeyId: string }> = async ({
   return noContent();
 };
 
-/** Une ligne de journeys → le JSON renvoyé au client (noms en camelCase, comme les schémas). */
+/**
+ * Met une ligne journeys au format JSON renvoyé après une création ou une modification.
+ * Utilisée par : createJourney, updateJourney (controllers/journeys.ts).
+ */
 function toJourney(row: Record<string, unknown>): Record<string, unknown> {
   return {
     id: row["id"],
@@ -136,7 +259,6 @@ function toJourney(row: Record<string, unknown>): Record<string, unknown> {
     title: row["title"],
     summary: row["summary"],
     visibility: row["visibility"],
-    // Le nom du fichier sur le disque ne sort pas : le client reçoit l'URL qui sert l'image (APP-30).
     coverUrl: fileUrl(row["cover_path"]),
     createdAt: row["created_at"],
     updatedAt: row["updated_at"],

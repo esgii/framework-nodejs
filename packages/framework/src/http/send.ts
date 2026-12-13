@@ -5,9 +5,8 @@ import type { HttpResponse } from "../types.ts";
 import { JSON_CONTENT_TYPE, serializers } from "./serializers.ts";
 
 /**
- * La seule fonction qui écrit une réponse sur la connexion.
- * Renvoie true si elle a envoyé la réponse, false si une réponse était déjà partie
- * (un second envoi est ignoré, donc Node ne lève jamais ERR_HTTP_HEADERS_SENT).
+ * Écrit une réponse sur la connexion, une seule fois (un second envoi est ignoré).
+ * Utilisée par : handleRequest (core/kernel.ts).
  */
 export async function send(res: ServerResponse, response: HttpResponse): Promise<boolean> {
     if (res.headersSent || res.writableEnded) {
@@ -16,7 +15,6 @@ export async function send(res: ServerResponse, response: HttpResponse): Promise
 
     const payload = serializers.serialize(response);
     const headers = { ...response.headers };
-    // Le body a été écrit en JSON par défaut : on le dit au client.
     if (headers["content-type"] === undefined && typeof payload === "string" && payload !== "") {
         headers["content-type"] = JSON_CONTENT_TYPE;
     }
@@ -31,9 +29,8 @@ export async function send(res: ServerResponse, response: HttpResponse): Promise
 }
 
 /**
- * Envoie un flux morceau par morceau avec pipeline, qui s'occupe de tout :
- * il lit la source au rythme du client, la détruit si le client part,
- * et coupe la connexion si la source tombe en panne.
+ * Envoie un corps en flux au rythme du client, et coupe la connexion si la source échoue.
+ * Utilisée par : send (http/send.ts).
  */
 async function sendStream(
     res: ServerResponse,
@@ -45,7 +42,5 @@ async function sendStream(
     try {
         await pipeline(source, res);
     } catch {
-        // Les en-têtes sont déjà partis : on ne peut plus changer le statut.
-        // La connexion coupée indique au client que la réponse est incomplète.
     }
 }

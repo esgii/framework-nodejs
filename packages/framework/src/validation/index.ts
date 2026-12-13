@@ -5,9 +5,8 @@ import { boolean, enumOf } from "./primitives.ts";
 import { email, string } from "./string.ts";
 
 /**
- * Tous les validateurs dans un seul objet, pour que l'app écrive v.string(), v.object({...}).
- * « enum » est un mot réservé en TypeScript, donc la fonction s'appelle enumOf
- * et elle est exposée ici sous le nom v.enum.
+ * Regroupe tous les validateurs : v.string(), v.number(), v.object({…})…
+ * Utilisée par : les schémas et les décodeurs de lignes de l'API (apps/api/src/schemas.ts, queries/, controllers/).
  */
 export const v = {
     string,

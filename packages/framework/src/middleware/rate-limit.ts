@@ -7,6 +7,10 @@ export interface RateLimitOptions {
   windowMs: number;
 }
 
+/**
+ * Crée la limitation de débit par IP : un middleware (429 au-delà de max requêtes par fenêtre) et une fonction d'arrêt.
+ * Utilisée par : createApp (apps/api/src/app.ts).
+ */
 export function createRateLimit(options: RateLimitOptions) {
   const hits = new Map<string, number[]>();
   const timers = new Set<NodeJS.Timeout>();
@@ -19,11 +23,9 @@ export function createRateLimit(options: RateLimitOptions) {
     }
 
     if (list.length >= options.max) {
-      // la place se libère quand la plus ancienne requête expire
       const oldest = list[0] ?? Date.now();
       const waitMs = oldest + options.windowMs - Date.now();
       const retryAfter = Math.max(1, Math.ceil(waitMs / 1000));
-      // l'erreur porte le statut 429, le code TOO_MANY_REQUESTS et l'en-tête Retry-After
       throw new TooManyRequestsError(retryAfter);
     }
     list.push(Date.now());
@@ -40,6 +42,10 @@ export function createRateLimit(options: RateLimitOptions) {
     return next();
   };
 
+/**
+ * Annule les minuteurs et vide les compteurs de la limitation de débit.
+ * Utilisée par : App.stop (apps/api/src/app.ts).
+ */
   function stop(): void {
     for (const timer of timers) {
       clearTimeout(timer);

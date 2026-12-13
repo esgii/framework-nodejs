@@ -2,35 +2,53 @@ import type { AppEnv, FrameworkConfig } from "@carnet/framework";
 
 const env = process.env;
 
-/** Valeur brute, ou undefined si la variable est absente ou vide. */
+/**
+ * Lit une variable d'environnement, ou undefined si elle est absente ou vide.
+ * Utilisée par : text, required, number, bool, list, appEnv (config.ts).
+ */
 function read(name: string): string | undefined {
   const value = env[name]?.trim();
   return value === undefined || value === "" ? undefined : value;
 }
 
-/** Texte avec valeur par défaut. */
+/**
+ * Lit une variable texte, avec une valeur par défaut.
+ * Utilisée par : l'objet config (config.ts).
+ */
 function text(name: string, fallback: string): string {
   return read(name) ?? fallback;
 }
 
-/** Texte obligatoire, sans valeur par défaut : vide s'il manque, CFG-03 refusera de démarrer. */
+/**
+ * Lit une variable obligatoire : vide si elle manque, et le framework refuse alors de démarrer.
+ * Utilisée par : l'objet config (config.ts).
+ */
 function required(name: string): string {
   return read(name) ?? "";
 }
 
-/** Nombre avec valeur par défaut. "abc" donne NaN */
+/**
+ * Lit une variable numérique, avec une valeur par défaut.
+ * Utilisée par : l'objet config (config.ts).
+ */
 function number(name: string, fallback: number): number {
   const value = read(name);
   return value === undefined ? fallback : Number(value);
 }
 
-/** Booléen : seul "true" vaut true. */
+/**
+ * Lit une variable booléenne : seul "true" vaut true.
+ * Utilisée par : l'objet config (config.ts).
+ */
 function bool(name: string, fallback: boolean): boolean {
   const value = read(name);
   return value === undefined ? fallback : value.toLowerCase() === "true";
 }
 
-/** Liste séparée par des virgules : "a, b,,c" donne ['a', 'b', 'c']. */
+/**
+ * Lit une liste séparée par des virgules, sans éléments vides ("a, b,,c" donne ['a', 'b', 'c']).
+ * Utilisée par : l'objet config (config.ts).
+ */
 function list(name: string, fallback: readonly string[]): readonly string[] {
   const value = read(name);
   if (value === undefined) return fallback;
@@ -40,7 +58,10 @@ function list(name: string, fallback: readonly string[]): readonly string[] {
     .filter((item) => item !== "");
 }
 
-/** Mode d'exécution : tout ce qui n'est pas "production" ou "test" vaut "development". */
+/**
+ * Donne le mode d'exécution : "production", "test", ou "development" pour toute autre valeur.
+ * Utilisée par : l'objet config (config.ts).
+ */
 function appEnv(): AppEnv {
   const value = read("NODE_ENV");
   return value === "production" || value === "test" ? value : "development";
@@ -76,7 +97,6 @@ export const config: FrameworkConfig = {
       "image/webp",
     ]),
   },
-  // Les en-têtes de sécurité ne dépendent pas de l'environnement : ils sont écrits ici.
   securityHeaders: {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",

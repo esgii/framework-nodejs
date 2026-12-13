@@ -1,22 +1,20 @@
 import { createValidator, fail, ok, type Validator } from "./schema.ts";
 
 export interface NumberOptions {
-    /** Uniquement des nombres entiers (pas de décimales). */
     int?: boolean;
     min?: number;
     max?: number;
-    /** Strictement supérieur à 0. */
     positive?: boolean;
-    /** Strictement inférieur à 0. */
     negative?: boolean;
-    /** Accepte aussi une chaîne numérique ("2"), pour les paramètres de requête comme ?page=2. */
     coerce?: boolean;
 }
 
-/** Un nombre décimal simple écrit en texte : "12", "-3", "1.5". Refuse "", "12abc", "0x10", "1e3". */
 const NUMERIC = /^-?\d+(\.\d+)?$/;
 
-/** Lit un nombre depuis l'entrée, ou undefined si ce n'en est pas un. */
+/**
+ * Lit un nombre depuis l'entrée (texte converti si coerce), ou undefined.
+ * Utilisée par : number (validation/number.ts).
+ */
 function toNumber(input: unknown, coerce: boolean): number | undefined {
     if (typeof input === "number") {
         return input;
@@ -27,11 +25,13 @@ function toNumber(input: unknown, coerce: boolean): number | undefined {
     return undefined;
 }
 
-/** Valide un nombre : fini, puis entier, puis les bornes, puis le signe. */
+/**
+ * Crée un validateur de nombre : fini, entier si demandé, bornes et signe.
+ * Utilisée par : v.number (validation/index.ts).
+ */
 export function number(options: NumberOptions = {}): Validator<number> {
     return createValidator((input) => {
         const value = toNumber(input, options.coerce === true);
-        // NaN et Infinity sont de type "number" en JS, mais ce ne sont pas des valeurs utilisables.
         if (value === undefined || !Number.isFinite(value)) {
             return fail("", "type", "Expected a number");
         }
